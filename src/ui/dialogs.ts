@@ -330,7 +330,7 @@ export function helpDialog(): void {
     ['W A S D', 'Move camera'],
     ['Q / E', 'Rotate camera'],
     ['F', 'Frame selection / everything'],
-    ['1 – 8', 'Tools'],
+    ['1 – 9', 'Tools'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+D', 'Duplicate selection'],
     ['Delete', 'Delete selection'],

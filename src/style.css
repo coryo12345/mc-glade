@@ -740,3 +740,50 @@ kbd {
     display: none;
   }
 }
+
+/* ---- environment bar (time of day, weather) ---- */
+.envbar {
+  left: 104px;
+  bottom: 54px;
+  max-width: calc(100% - 104px - 334px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  z-index: 4;
+  font-size: 12.5px;
+}
+.envbar .env-icon {
+  display: flex;
+  color: var(--warm);
+}
+.envbar input[type='range'] {
+  width: 150px;
+  accent-color: var(--warm);
+}
+.envbar .env-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 40px;
+}
+.envbar .env-presets {
+  display: flex;
+  gap: 2px;
+}
+.envbar .env-presets button {
+  padding: 3px 7px;
+}
+.envbar .env-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--line);
+}
+.envbar .env-weather button {
+  display: flex;
+  padding: 4px 7px;
+}
+.envbar .icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

@@ -31,7 +31,7 @@ describe('windowPositions', () => {
 });
 
 describe('house', () => {
-  const house = (over: Partial<HouseShape> = {}): HouseShape => ({ ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 8, z1: 6, seed: 1, ...over });
+  const house = (over: Partial<HouseShape> = {}): HouseShape => ({ ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 8, z1: 6, seed: 1, details: 'plain', ...over });
 
   it('generates walls, a door and a roof within the expected bounds', () => {
     const { world } = build(house());
@@ -166,5 +166,54 @@ describe('manual edits over shapes', () => {
     expect(res.shadowed.has(packKey(0, 1, 0))).toBe(true);
     expect(res.shadowed.has(packKey(20, 0, 20))).toBe(false);
     expect(res.owner.has(packKey(0, 1, 0))).toBe(false);
+  });
+});
+
+describe('decorations and gardens', () => {
+  const all = (kind: Shape['kind'], over: Record<string, unknown>) => ({ ...defaultsFor(kind, pid), seed: 3, ...over }) as Shape;
+
+  it('lush houses get lights, shutters, flower pots and planting; plain ones do not', () => {
+    const base = { x0: 0, z0: 0, x1: 10, z1: 8, floors: 2 };
+    const names = (s: Shape) => new Set([...build(s).world.counts().keys()].map(blockName));
+    const lush = names(all('house', { ...base, details: 'lush' }));
+    const plain = names(all('house', { ...base, details: 'plain' }));
+    expect(lush.has('minecraft:lantern')).toBe(true);
+    expect([...lush].some((n) => n.endsWith('_trapdoor'))).toBe(true);
+    expect([...lush].some((n) => n.startsWith('minecraft:potted_'))).toBe(true);
+    expect([...plain].some((n) => n.endsWith('_trapdoor') || n.startsWith('minecraft:potted_') || n === 'minecraft:lantern')).toBe(false);
+  });
+
+  it('weathering swaps in mossy blocks and hangs attached vines', () => {
+    const { world } = build(all('wall', { points: [[0, 0], [20, 0]], height: 6, weathering: 3 }));
+    const counts = world.counts();
+    const names = [...counts.keys()].map(blockName);
+    expect(names.some((n) => n.startsWith('minecraft:mossy_') || n.startsWith('minecraft:cracked_'))).toBe(true);
+    let vines = 0;
+    world.forEach((x, y, z, st) => {
+      if (blockName(st) !== 'minecraft:vine') return;
+      vines++;
+      const p = parseState(st).props;
+      const attached = (['north', 'south', 'east', 'west'] as const).filter((d) => p[d] === 'true');
+      expect(attached.length).toBeGreaterThan(0);
+      const v = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[attached[0]];
+      expect(world.get(x + v[0], y, z + v[1])).toBeTruthy();
+    });
+    expect(vines).toBeGreaterThan(0);
+  });
+
+  it('generates every garden style with fireflies or water', () => {
+    for (const style of ['meadow', 'flowers', 'farm', 'pond']) {
+      const res = build(all('garden', { cx: 0, cz: 0, radius: 5, style }));
+      expect(res.world.size).toBeGreaterThan(10);
+      if (style === 'pond') expect(res.world.get(0, -1, 0)).toBe('minecraft:water[level=0]');
+      if (style === 'farm') expect([...res.world.counts().keys()].some((s) => s.startsWith('minecraft:farmland'))).toBe(true);
+    }
+    expect(build(all('garden', { style: 'meadow' })).fx[0].kind).toBe('fireflies');
+  });
+
+  it('chimneys emit smoke and paths get lamp posts', () => {
+    expect(build(all('house', { x0: 0, z0: 0, x1: 8, z1: 6, chimney: true })).fx.some((f) => f.kind === 'smoke')).toBe(true);
+    const { world } = build(all('path', { points: [[0, 0], [30, 0]], lamps: true }));
+    expect([...world.counts().keys()].some((s) => s.startsWith('minecraft:lantern'))).toBe(true);
   });
 });

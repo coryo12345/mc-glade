@@ -10,17 +10,17 @@ import {
   moveHandle,
   newId,
   type Pt,
+  radiusFor,
+  SHAPE_KINDS,
   type Shape,
   type ShapeKind,
   translateShape,
 } from './gen/shapes';
 import type { BlockBakery } from './mc/assets';
 import type { View } from './render/view';
-import { loadPalettes, loadScene, loadSettings, type ProjectFile, saveScene, savePalettes, saveSettings, type Settings } from './storage';
+import { loadPalettes, loadScene, loadSettings, normalizeScene, type ProjectFile, saveScene, savePalettes, saveSettings, type Settings } from './storage';
 
-const SHAPE_KINDS: ShapeKind[] = ['house', 'tower', 'wall', 'path', 'tree'];
-
-export type ToolId = 'select' | 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'block' | 'erase';
+export type ToolId = 'select' | 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden' | 'block' | 'erase';
 
 export const TOOLS: { id: ToolId; label: string; key: string; hint: string }[] = [
   { id: 'select', label: 'Select', key: '1', hint: 'Click a building to select it. Drag the handles to reshape, ◆ to move. Del removes, Ctrl+D duplicates.' },
@@ -29,11 +29,12 @@ export const TOOLS: { id: ToolId; label: string; key: string; hint: string }[] =
   { id: 'wall', label: 'Wall', key: '4', hint: 'Click to add wall corners. Double-click or Enter to finish, Esc to stop. Hold Shift to snap to 45°.' },
   { id: 'path', label: 'Path', key: '5', hint: 'Click to add path points. Double-click or Enter to finish. Hold Shift to snap to 45°.' },
   { id: 'tree', label: 'Tree', key: '6', hint: 'Click to plant a tree.' },
-  { id: 'block', label: 'Block', key: '7', hint: 'Click to place the chosen block. Shift+click erases, Alt+click picks a block.' },
-  { id: 'erase', label: 'Erase', key: '8', hint: 'Click or drag over blocks to remove them.' },
+  { id: 'garden', label: 'Garden', key: '7', hint: 'Click for the centre and drag outwards: meadows, flower beds, farms and ponds.' },
+  { id: 'block', label: 'Block', key: '8', hint: 'Click to place the chosen block. Shift+click erases, Alt+click picks a block.' },
+  { id: 'erase', label: 'Erase', key: '9', hint: 'Click or drag over blocks to remove them.' },
 ];
 
-type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block';
+type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block' | 'environment';
 
 interface Drag {
   kind: 'create' | 'handle' | 'erase';
@@ -87,6 +88,7 @@ export class App {
     this.committed = JSON.stringify(this.scene);
     view.setBakery(bakery);
     view.setGridVisible(this.settings.grid);
+    this.applyEnvironment();
     view.onFrame = () => this.onFrame();
     this.bindInput();
     this.rebuild();
@@ -134,6 +136,25 @@ export class App {
     saveSettings(this.settings);
   }
 
+  // ---- environment ----------------------------------------------------------------------------
+
+  /** Change time of day / weather / clouds and remember the choice. */
+  setEnvironment(change: Partial<Pick<Settings, 'time' | 'weather' | 'clouds' | 'dayCycle'>>): void {
+    Object.assign(this.settings, change);
+    this.applyEnvironment();
+    this.saveSettings();
+    this.emit('environment');
+  }
+
+  private applyEnvironment(): void {
+    const env = this.view.env;
+    const s = this.settings;
+    env.time = ((Number(s.time) % 24) + 24) % 24;
+    env.weather = s.weather;
+    env.clouds = s.clouds;
+    env.dayCycle = s.dayCycle;
+  }
+
   // ---- scene & history ------------------------------------------------------------------------
 
   get paletteMap(): Map<string, Palette> {
@@ -156,6 +177,7 @@ export class App {
     this.owner = res.owner;
     this.shadowed = res.shadowed;
     this.view.setWorld(res.world);
+    this.view.setFx(res.fx);
     this.emit('scene');
   }
 
@@ -228,15 +250,7 @@ export class App {
       else this.palettes[existing] = pal;
     }
     this.savePalettes();
-    this.scene = {
-      version: 1,
-      name: typeof p.scene.name === 'string' ? p.scene.name : 'Untitled',
-      shapes: p.scene.shapes
-        .filter((s) => s && SHAPE_KINDS.includes(s.kind))
-        // Fill in parameters missing from older or hand-edited files.
-        .map((s) => ({ ...defaultsFor(s.kind, s.paletteId ?? this.activePaletteId), ...s }) as Shape),
-      edits: p.scene.edits && typeof p.scene.edits === 'object' ? p.scene.edits : {},
-    };
+    this.scene = normalizeScene(p.scene, this.activePaletteId);
     this.select(null);
     this.commit();
     this.rebuild();
@@ -405,6 +419,7 @@ export class App {
       }
       case 'house':
       case 'tower':
+      case 'garden':
       case 'tree': {
         const tpl = this.templates[this.tool];
         const cell = this.groundCell(e, tpl.baseY);
@@ -414,7 +429,7 @@ export class App {
         s.seed = Math.floor(Math.random() * 1e6);
         s.paletteId = this.activePaletteId;
         if (s.kind === 'house') [s.x0, s.z0, s.x1, s.z1] = [cell[0], cell[1], cell[0], cell[1]];
-        if (s.kind === 'tower') [s.cx, s.cz] = cell;
+        if (s.kind === 'tower' || s.kind === 'garden') [s.cx, s.cz] = cell;
         if (s.kind === 'tree') {
           [s.x, s.z] = cell;
           s.height = clamp(s.height + Math.floor(Math.random() * 3) - 1, 3, 32);
@@ -507,7 +522,7 @@ export class App {
       if (!cell) return;
       if (cell[0] !== d.start![0] || cell[1] !== d.start![1]) d.moved = true;
       if (s.kind === 'house') [s.x1, s.z1] = cell;
-      if (s.kind === 'tower' && d.moved) s.radius = clamp(Math.round(Math.hypot(cell[0] - s.cx, cell[1] - s.cz)), 2, 12);
+      if ((s.kind === 'tower' || s.kind === 'garden') && d.moved) s.radius = radiusFor(s.kind, Math.hypot(cell[0] - s.cx, cell[1] - s.cz));
       if (s.kind === 'tree') [s.x, s.z] = cell;
       this.invalidate();
       return;

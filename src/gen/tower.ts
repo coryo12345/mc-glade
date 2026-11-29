@@ -1,5 +1,7 @@
 import { dirFromVector, withProps } from '../core/blockstate';
+import { hash3 } from '../core/rng';
 import type { GenContext } from './context';
+import { applyWeathering, standing, WOOL_COLORS } from './decor';
 import { clamp, type TowerShape } from './shapes';
 
 export function inDisk(dx: number, dz: number, r: number): boolean {
@@ -61,7 +63,10 @@ export function genTower(s: TowerShape, g: GenContext): void {
   if (s.windows) {
     for (let yy = 3; yy < h - 2; yy += 6) {
       for (const [dx, dz] of cardinals) {
-        for (const y of [by + yy, by + yy + 1]) g.set(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
+        for (const y of [by + yy, by + yy + 1]) {
+          g.set(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
+          if (s.details) g.out.fx.push({ kind: 'window', x: cx + dx + 0.5 - Math.sign(dx) * 0.65, y: y + 0.5, z: cz + dz + 0.5 - Math.sign(dz) * 0.65 });
+        }
       }
     }
   }
@@ -72,9 +77,18 @@ export function genTower(s: TowerShape, g: GenContext): void {
     const base = { facing: 'north', hinge: 'left', open: 'false', powered: 'false' };
     g.set(x, by, z, withProps(door, { ...base, half: 'lower' }));
     g.set(x, by + 1, z, withProps(door, { ...base, half: 'upper' }));
+    if (s.details) {
+      // Lanterns either side of the door, and a short path out.
+      for (const dx of [-1, 1]) g.set(x + dx, by, z + 1, standing(g.role('light', x + dx, by, z + 1, 'minecraft:lantern')));
+      for (let k = 1; k <= 2; k++) g.soft(x, by - 1, z + k, g.role('path', x, by - 1, z + k, 'minecraft:gravel'));
+    }
   }
 
   const yTop = by + h;
+  const finish = (poleBase: number) => {
+    if (s.details) flag(g, cx, poleBase, cz, s.seed);
+    applyWeathering(g, s.weathering, by);
+  };
   if (s.roof === 'flat' || s.roof === 'crenellated') {
     for (const [dx, dz] of disk) g.set(cx + dx, yTop - 1, cz + dz, g.role('floor', cx + dx, yTop - 1, cz + dz, 'minecraft:spruce_planks'));
     for (const [dx, dz] of ring) {
@@ -86,6 +100,7 @@ export function genTower(s: TowerShape, g: GenContext): void {
         if ((x + z) % 2 === 0) g.set(x, yTop + 1, z, g.role('wall', x, yTop + 1, z, 'minecraft:stone_bricks'));
       }
     }
+    finish(yTop);
     return;
   }
 
@@ -114,4 +129,15 @@ export function genTower(s: TowerShape, g: GenContext): void {
   }
   g.set(cx, y, cz, g.role('roofBlock', cx, y, cz, 'minecraft:deepslate_tiles'));
   g.set(cx, y + 1, cz, g.role('fence', cx, y + 1, cz, 'minecraft:cobblestone_wall'));
+  finish(y + 2);
+}
+
+/** A pole with a two-block wool pennant; colour varies per tower. */
+function flag(g: GenContext, x: number, y: number, z: number, seed: number): void {
+  const pole = withProps(g.role('fence', x, y, z, 'minecraft:oak_fence'), {});
+  for (let i = 0; i < 3; i++) g.set(x, y + i, z, pole);
+  const wool = WOOL_COLORS[hash3(x, y, z, seed) % WOOL_COLORS.length];
+  g.set(x + 1, y + 2, z, wool);
+  g.set(x + 2, y + 2, z, wool);
+  g.set(x + 1, y + 1, z, wool);
 }

@@ -1,5 +1,6 @@
 import { normalizePalette, type Palette, PRESET_PALETTES } from './core/palette';
 import { emptyScene, type SceneData } from './gen/scene';
+import { SHAPE_KINDS, withDefaults } from './gen/shapes';
 
 const K_SCENE = 'mcglade.scene';
 const K_PALETTES = 'mcglade.palettes';
@@ -12,10 +13,18 @@ export interface Settings {
   autoLoad: boolean;
   grid: boolean;
   author: string;
+  /** Hour of day, 0–24. */
+  time: number;
+  weather: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
+  clouds: boolean;
+  /** Let the sun move by itself. */
+  dayCycle: boolean;
 }
 
 export function loadSettings(): Settings {
-  const def: Settings = { mcDir: '', version: '', packs: [], autoLoad: true, grid: true, author: '' };
+  const def: Settings = {
+    mcDir: '', version: '', packs: [], autoLoad: true, grid: true, author: '', time: 10.5, weather: 'clear', clouds: true, dayCycle: false,
+  };
   try {
     return { ...def, ...JSON.parse(localStorage.getItem(K_SETTINGS) || '{}') };
   } catch {
@@ -44,11 +53,25 @@ export function savePalettes(p: Palette[]): void {
 export function loadScene(): SceneData {
   try {
     const raw = JSON.parse(localStorage.getItem(K_SCENE) || 'null');
-    if (raw && raw.version === 1 && Array.isArray(raw.shapes)) return { ...emptyScene(), ...raw };
+    if (raw && raw.version === 1 && Array.isArray(raw.shapes)) {
+      return normalizeScene(raw, PRESET_PALETTES[0].id);
+    }
   } catch {
     /* fall through */
   }
   return emptyScene();
+}
+
+/** Validate a scene from storage or a file, filling in parameters added in newer versions. */
+export function normalizeScene(raw: Partial<SceneData>, fallbackPaletteId: string): SceneData {
+  return {
+    version: 1,
+    name: typeof raw.name === 'string' ? raw.name : 'Untitled',
+    shapes: (Array.isArray(raw.shapes) ? raw.shapes : [])
+      .filter((s) => s && SHAPE_KINDS.includes(s.kind))
+      .map((s) => withDefaults(s, fallbackPaletteId)),
+    edits: raw.edits && typeof raw.edits === 'object' ? raw.edits : {},
+  };
 }
 
 export function saveScene(s: SceneData): void {

@@ -41,13 +41,36 @@ All files are read locally and nothing is uploaded anywhere.
 | **Tower** (3) | Click the centre and drag the radius. Settings: cone (normal or steep) / crenellated / flat roof, windows, door. |
 | **Wall** (4) | Click corners, then double-click / Enter to finish. Styles: stone (crenellations, corner posts), fence (posts with lanterns), hedge. |
 | **Path** (5) | Click points along the route. Settings: width and natural, ragged edges. |
-| **Tree** (6) | Click to plant oak, spruce, birch or cherry trees, or trees made from the palette's log and leaves. |
-| **Block** (7) | Place any block from the game, with automatic facing, axis and half. Shift+click erases, Alt+click picks a block. |
-| **Erase** (8) | Click or drag to remove blocks. |
+| **Tree** (6) | Click to plant oak, spruce, birch or cherry trees, or trees made from the palette's log and leaves. Tall broadleaf trees grow branches. |
+| **Garden** (7) | Click the centre and drag the size. Styles: meadow (grass, ferns, flowers), flower bed (drifts of flowers, rose bushes), farm (log border, hydrated farmland, water channels, crops), pond (deep middle, lily pads, seagrass, sugar cane and grassy banks). |
+| **Block** (8) | Place any block from the game, with automatic facing, axis and half. Shift+click erases, Alt+click picks a block. |
+| **Erase** (9) | Click or drag to remove blocks. |
+
+### Details and variation
+
+- **Houses** have a *Details* setting. *Cozy* adds open-trapdoor shutters, flower boxes with potted
+  plants, a lantern and doorstep by the door, hanging lamps inside each floor and some grass and
+  flowers around the base. *Lush* adds all of these on every floor, plus bushes. Each house picks
+  its own mix from its seed, so a row of cozy houses doesn't look identical.
+- **Weathering** (houses, towers, walls; 0–3) swaps in mossy and cracked variants in natural patches
+  and hangs vine curtains from exposed walls. All vines are attached to a solid block, so they
+  survive in game.
+- **Towers** can fly a wool flag (colour varies) and get lanterns by the door.
+- **Paths** can get lamp posts every 8 blocks and grass and flowers along their edges.
+
+Every decoration is a real block that exports with the build. Chimney smoke, fireflies and window
+glow are visual only.
 
 Shapes stay **parametric**. Select one at any time to change its parameters or palette, or to reroll
 its random variation. Shapes later in the scene list win where they overlap; use the ↑/↓ buttons to
 reorder them. Manual block edits are layered on top of shapes.
+
+### Time of day and weather
+
+The bar at the bottom left sets the time of day (or plays a day cycle) and the weather: clear,
+cloudy, rain, snow or fog. At night, lanterns, torches and other light blocks glow and light their
+surroundings, lit windows glow warm and fireflies drift over gardens. Snow slowly settles on roofs
+and the ground, and rain darkens surfaces. These are view settings only: they are never exported.
 
 Camera: right-drag to orbit, middle-drag to pan, wheel to zoom (toward the cursor), WASD to move,
 Q/E to rotate, F to frame. Ctrl+Z / Ctrl+Y undo and redo. Your work autosaves in the browser. Use

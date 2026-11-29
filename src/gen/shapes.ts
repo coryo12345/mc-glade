@@ -1,7 +1,8 @@
 // Parametric "shapes" — the Tiny Glade-style building blocks of a scene. Each shape is pure data;
 // generators turn it into voxels. Shapes stay editable after placement.
 
-export type ShapeKind = 'house' | 'tower' | 'wall' | 'path' | 'tree';
+export type ShapeKind = 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden';
+export const SHAPE_KINDS: ShapeKind[] = ['house', 'tower', 'wall', 'path', 'tree', 'garden'];
 export type Pt = [number, number];
 
 interface ShapeBase {
@@ -29,6 +30,10 @@ export interface HouseShape extends ShapeBase {
   door: boolean;
   doorSide: 'south' | 'north' | 'east' | 'west';
   chimney: boolean;
+  /** Decorations: shutters, flower boxes, lanterns, interior lights, planting. */
+  details: 'plain' | 'cozy' | 'lush';
+  /** 0–3: mossy/cracked blocks and hanging vines. */
+  weathering: number;
 }
 
 export interface TowerShape extends ShapeBase {
@@ -41,6 +46,9 @@ export interface TowerShape extends ShapeBase {
   steep: boolean;
   windows: boolean;
   door: boolean;
+  /** Flag on top and lanterns by the door. */
+  details: boolean;
+  weathering: number;
 }
 
 export interface WallShape extends ShapeBase {
@@ -51,6 +59,7 @@ export interface WallShape extends ShapeBase {
   style: 'stone' | 'fence' | 'hedge';
   crenellations: boolean;
   posts: boolean;
+  weathering: number;
 }
 
 export interface PathShape extends ShapeBase {
@@ -58,6 +67,10 @@ export interface PathShape extends ShapeBase {
   points: Pt[];
   width: number;
   ragged: boolean;
+  /** Lamp posts every few blocks along the path. */
+  lamps: boolean;
+  /** Grass and flowers along the edges. */
+  flowers: boolean;
 }
 
 export interface TreeShape extends ShapeBase {
@@ -68,7 +81,15 @@ export interface TreeShape extends ShapeBase {
   height: number;
 }
 
-export type Shape = HouseShape | TowerShape | WallShape | PathShape | TreeShape;
+export interface GardenShape extends ShapeBase {
+  kind: 'garden';
+  cx: number;
+  cz: number;
+  radius: number;
+  style: 'meadow' | 'flowers' | 'farm' | 'pond';
+}
+
+export type Shape = HouseShape | TowerShape | WallShape | PathShape | TreeShape | GardenShape;
 
 let idCounter = 0;
 export function newId(prefix = 's'): string {
@@ -83,16 +104,25 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
       return {
         ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto',
         overhang: 1, windowSpacing: 3, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
+        details: 'cozy', weathering: 0,
       };
     case 'tower':
-      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true };
+      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true, details: true, weathering: 1 };
     case 'wall':
-      return { ...base, kind, points: [], height: 4, thickness: 1, style: 'stone', crenellations: true, posts: true };
+      return { ...base, kind, points: [], height: 4, thickness: 1, style: 'stone', crenellations: true, posts: true, weathering: 1 };
     case 'path':
-      return { ...base, kind, points: [], width: 3, ragged: true };
+      return { ...base, kind, points: [], width: 3, ragged: true, lamps: false, flowers: true };
     case 'tree':
       return { ...base, kind, x: 0, z: 0, species: 'oak', height: 6 };
+    case 'garden':
+      return { ...base, kind, cx: 0, cz: 0, radius: 4, style: 'meadow' };
   }
+}
+
+/** Fill in parameters missing from shapes saved by older versions (or hand-edited files). */
+export function withDefaults(s: Shape, fallbackPaletteId: string): Shape {
+  const d = defaultsFor(s.kind, s.paletteId ?? fallbackPaletteId);
+  return { ...d, ...s } as Shape;
 }
 
 // ---- Parameter specs drive the generic property editor -------------------------------------
@@ -115,6 +145,8 @@ export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
     { key: 'door', label: 'Door', type: 'bool' },
     { key: 'doorSide', label: 'Door side', type: 'select', options: ['south', 'north', 'east', 'west'] },
     { key: 'chimney', label: 'Chimney', type: 'bool' },
+    { key: 'details', label: 'Details', type: 'select', options: ['plain', 'cozy', 'lush'] },
+    { key: 'weathering', label: 'Weathering', type: 'int', min: 0, max: 3 },
     { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
   ],
   tower: [
@@ -124,6 +156,8 @@ export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
     { key: 'steep', label: 'Steep roof', type: 'bool' },
     { key: 'windows', label: 'Windows', type: 'bool' },
     { key: 'door', label: 'Door', type: 'bool' },
+    { key: 'details', label: 'Flag & lanterns', type: 'bool' },
+    { key: 'weathering', label: 'Weathering', type: 'int', min: 0, max: 3 },
     { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
   ],
   wall: [
@@ -132,16 +166,24 @@ export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
     { key: 'thickness', label: 'Thickness', type: 'int', min: 1, max: 4 },
     { key: 'crenellations', label: 'Crenellations', type: 'bool' },
     { key: 'posts', label: 'Corner posts', type: 'bool' },
+    { key: 'weathering', label: 'Weathering', type: 'int', min: 0, max: 3 },
     { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
   ],
   path: [
     { key: 'width', label: 'Width', type: 'int', min: 1, max: 9 },
     { key: 'ragged', label: 'Natural edges', type: 'bool' },
+    { key: 'lamps', label: 'Lamp posts', type: 'bool' },
+    { key: 'flowers', label: 'Flowery edges', type: 'bool' },
     { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
   ],
   tree: [
     { key: 'species', label: 'Species', type: 'select', options: ['oak', 'spruce', 'birch', 'cherry', 'palette'] },
     { key: 'height', label: 'Height', type: 'int', min: 3, max: 20 },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+  garden: [
+    { key: 'style', label: 'Style', type: 'select', options: ['meadow', 'flowers', 'farm', 'pond'] },
+    { key: 'radius', label: 'Size', type: 'int', min: 1, max: 16 },
     { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
   ],
 };
@@ -152,6 +194,7 @@ export const KIND_LABEL: Record<ShapeKind, string> = {
   wall: 'Wall',
   path: 'Path',
   tree: 'Tree',
+  garden: 'Garden',
 };
 
 // ---- Handles: draggable control points shown when a shape is selected -------------------------
@@ -176,6 +219,7 @@ export function getHandles(s: Shape): Handle[] {
       return hs;
     }
     case 'tower':
+    case 'garden':
       return [
         { id: 'move', x: s.cx, z: s.cz, kind: 'move' },
         { id: 'radius', x: s.cx + s.radius, z: s.cz, kind: 'radius' },
@@ -220,7 +264,8 @@ export function moveHandle(s: Shape, handleId: string, x: number, z: number): vo
       else s.z1 = z;
       break;
     case 'tower':
-      if (handleId === 'radius') s.radius = clamp(Math.round(Math.hypot(x - s.cx, z - s.cz)), 2, 12);
+    case 'garden':
+      if (handleId === 'radius') s.radius = radiusFor(s.kind, Math.hypot(x - s.cx, z - s.cz));
       break;
     case 'wall':
     case 'path': {
@@ -242,6 +287,7 @@ export function translateShape(s: Shape, dx: number, dz: number): void {
       s.z1 += dz;
       break;
     case 'tower':
+    case 'garden':
       s.cx += dx;
       s.cz += dz;
       break;
@@ -254,6 +300,11 @@ export function translateShape(s: Shape, dx: number, dz: number): void {
       s.z += dz;
       break;
   }
+}
+
+/** Radius from a drag distance, clamped to the shape's slider range. */
+export function radiusFor(kind: 'tower' | 'garden', dist: number): number {
+  return kind === 'tower' ? clamp(Math.round(dist), 2, 12) : clamp(Math.round(dist), 1, 16);
 }
 
 export function clamp(v: number, lo: number, hi: number): number {

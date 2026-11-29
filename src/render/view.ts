@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { type Bounds, VoxelWorld } from '../core/voxels';
+import { type Bounds, registry, unpackKey, VoxelWorld } from '../core/voxels';
 import type { BlockBakery } from '../mc/assets';
+import type { Fx } from '../gen/context';
 import type { Handle, Pt } from '../gen/shapes';
+import { lightOf } from '../mc/light';
+import { type Emitter, Effects } from './effects';
+import { Environment } from './environment';
 import { meshChunk, type MeshData } from './mesher';
 
 export interface BlockHit {
@@ -16,9 +20,36 @@ export interface BlockHit {
   dist: number;
 }
 
-// Slightly below y=0 so path blocks at y=-1 (even 15/16-tall dirt paths) show through.
-const GROUND_Y = -0.1;
-const HORIZON = new THREE.Color(0xf3eee2);
+// Below y=0 so blocks at y=-1 show through: 15/16-tall dirt paths and farmland, and water
+// surfaces (14/16 tall) in ponds and farm channels.
+const GROUND_Y = -0.2;
+
+interface SurfaceUniforms {
+  uGlow: { value: number };
+  uSnow: { value: number };
+  uWet: { value: number };
+}
+
+/**
+ * Shader additions shared by block and ground materials: a per-vertex `glow` attribute
+ * (light-emitting blocks shine at night), snow settling on upward-facing surfaces, and a
+ * slightly darker, wet look in the rain.
+ */
+function patchSurface(mat: THREE.Material, u: SurfaceUniforms, withGlow: boolean) {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying float vUp;\n${withGlow ? 'attribute float glow;\nvarying float vGlow;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvUp = normalize((modelMatrix * vec4(objectNormal, 0.0)).xyz).y;\n${withGlow ? 'vGlow = glow;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uGlow;\nuniform float uSnow;\nuniform float uWet;\nvarying float vUp;\n${withGlow ? 'varying float vGlow;' : ''}`)
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nfloat snowAmt = uSnow * smoothstep(0.55, 0.95, vUp);\ndiffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.2 * uWet), vec3(0.92, 0.94, 0.98), snowAmt);',
+      )
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${withGlow ? 'totalEmissiveRadiance += diffuseColor.rgb * vGlow * uGlow;' : ''}`);
+  };
+}
 
 function toGeometry(d: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -26,6 +57,7 @@ function toGeometry(d: MeshData): THREE.BufferGeometry {
   g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(d.uvs, 2));
   g.setAttribute('color', new THREE.BufferAttribute(d.colors, 3));
+  g.setAttribute('glow', new THREE.BufferAttribute(d.glows, 1));
   g.setIndex(new THREE.BufferAttribute(d.indices, 1));
   g.computeBoundingSphere();
   return g;
@@ -45,6 +77,13 @@ export class View {
   private atlasTex: THREE.DataTexture | null = null;
   private ground: THREE.Mesh;
   private sun: THREE.DirectionalLight;
+  readonly env: Environment;
+  private effects: Effects;
+  private surface: SurfaceUniforms = { uGlow: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 } };
+  private shadowCenter = new THREE.Vector3();
+  private shadowRadius = 24;
+  private emitterIds = new Map<number, ReturnType<typeof lightOf>>();
+  private clock = 0;
   private cursor: THREE.LineSegments;
   private handleGroup = new THREE.Group();
   private handleMeshes = new Map<string, THREE.Mesh>();
@@ -83,22 +122,6 @@ export class View {
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.update();
 
-    // Sky gradient and atmosphere.
-    const sky = document.createElement('canvas');
-    sky.width = 2;
-    sky.height = 256;
-    const sctx = sky.getContext('2d')!;
-    const grad = sctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#8fbfe6');
-    grad.addColorStop(0.55, '#cfe2ee');
-    grad.addColorStop(1, '#f3eee2');
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, 2, 256);
-    const skyTex = new THREE.CanvasTexture(sky);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    this.scene.background = skyTex;
-    this.scene.fog = new THREE.Fog(HORIZON, 180, 700);
-
     const hemi = new THREE.HemisphereLight(0xdcecff, 0x8f7f5f, 1.6);
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
@@ -108,15 +131,20 @@ export class View {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
+    this.env = new Environment(this.scene, this.sun, hemi);
+    this.effects = new Effects(this.scene);
     this.updateShadow(null);
 
     this.solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, alphaTest: 0.5 });
     this.transMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+    patchSurface(this.solidMat, this.surface, true);
+    patchSurface(this.transMat, this.surface, true);
 
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(2048, 2048), new THREE.MeshLambertMaterial({ color: 0x7fae55 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.position.y = GROUND_Y;
     this.ground.receiveShadow = true;
+    patchSurface(this.ground.material as THREE.Material, this.surface, false);
     this.scene.add(this.ground);
 
     this.grid = new THREE.GridHelper(256, 256, 0x000000, 0x000000);
@@ -163,9 +191,17 @@ export class View {
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
+    this.clock += dt;
     this.keyboardCamera(dt);
     this.controls.update();
     this.onFrame?.();
+    this.env.update(dt, this.camera, this.controls.target);
+    this.placeSun();
+    this.surface.uGlow.value = 0.12 + 1.5 * this.env.night;
+    this.surface.uSnow.value = this.env.snowCover;
+    this.surface.uWet.value = this.env.wetness;
+    const scale = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.effects.update(this.clock, dt, this.env.night, this.env.day, this.controls.target, scale, 0.9);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -258,6 +294,27 @@ export class View {
     this.world = world;
     for (const key of dirty) this.remesh(key);
     this.updateShadow(world.bounds());
+    this.updateEmitters();
+  }
+
+  setFx(fx: Fx[]) {
+    this.effects.setFx(fx);
+  }
+
+  /** Collect light-emitting blocks for glows and point lights. */
+  private updateEmitters() {
+    const list: Emitter[] = [];
+    for (const [k, id] of this.world.blocks) {
+      let info = this.emitterIds.get(id);
+      if (info === undefined) {
+        info = lightOf(registry.state(id));
+        this.emitterIds.set(id, info);
+      }
+      if (!info) continue;
+      const [x, y, z] = unpackKey(k);
+      list.push({ x, y, z, level: info.level, color: info.color });
+    }
+    this.effects.setEmitters(list);
   }
 
   getWorld(): VoxelWorld {
@@ -302,11 +359,10 @@ export class View {
     const key = `${min}|${max}`;
     if (key === this.shadowKey) return;
     this.shadowKey = key;
-    const center = new THREE.Vector3((min[0] + max[0] + 1) / 2, (min[1] + max[1] + 1) / 2, (min[2] + max[2] + 1) / 2);
+    this.shadowCenter.set((min[0] + max[0] + 1) / 2, (min[1] + max[1] + 1) / 2, (min[2] + max[2] + 1) / 2);
     const radius = Math.max(24, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 + 12);
-    const dir = new THREE.Vector3(0.55, 1, 0.35).normalize();
-    this.sun.position.copy(center).addScaledVector(dir, radius * 2);
-    this.sun.target.position.copy(center);
+    this.shadowRadius = radius;
+    this.placeSun();
     const cam = this.sun.shadow.camera;
     cam.left = -radius;
     cam.right = radius;
@@ -315,6 +371,15 @@ export class View {
     cam.near = 0.5;
     cam.far = radius * 4;
     cam.updateProjectionMatrix();
+  }
+
+  /** Keep the shadow-casting light aimed at the build from the current sun/moon direction. */
+  private placeSun() {
+    // Low sun angles stretch shadows across the whole map; clamp the elevation a little.
+    const dir = this.env.lightDir.clone();
+    if (dir.y < 0.25) dir.setY(0.25).normalize();
+    this.sun.position.copy(this.shadowCenter).addScaledVector(dir, this.shadowRadius * 2);
+    this.sun.target.position.copy(this.shadowCenter);
   }
 
   // ---- Picking ------------------------------------------------------------------------------

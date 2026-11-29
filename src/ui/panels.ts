@@ -1,13 +1,13 @@
 import { type App, TOOLS } from '../app';
 import { KIND_LABEL, PARAMS, type Shape, type ShapeKind } from '../gen/shapes';
-import { downloadBlob, pickFiles, type ProjectFile } from '../storage';
+import { downloadBlob, pickFiles, type ProjectFile, type Settings } from '../storage';
 import { assetsDialog, exportDialog, helpDialog, paletteDialog } from './dialogs';
 import { clear, h, ICONS, svgIcon } from './dom';
 import { blockIcon } from './icons';
 import { blockPicker, paramEditor, prettyName, stateEditor, toast } from './widgets';
 
 export function mountUI(app: App, root: HTMLElement): void {
-  root.append(topBar(app), toolBar(app), sideBar(app), statusBar(app));
+  root.append(topBar(app), toolBar(app), sideBar(app), envBar(app), statusBar(app));
 }
 
 function iconButton(icon: string, title: string, onclick: () => void, label?: string): HTMLButtonElement {
@@ -203,6 +203,82 @@ function sideBar(app: App): HTMLElement {
 
 function shapeParams(app: App, target: Shape): HTMLElement {
   return paramEditor(PARAMS[target.kind], target as unknown as Record<string, unknown>, (k, v, final) => app.updateShapeParam(target, k, v, final));
+}
+
+const WEATHERS: { id: Settings['weather']; label: string }[] = [
+  { id: 'clear', label: 'Clear' },
+  { id: 'cloudy', label: 'Cloudy' },
+  { id: 'rain', label: 'Rain' },
+  { id: 'snow', label: 'Snow' },
+  { id: 'fog', label: 'Fog' },
+];
+
+const ICON_FOR_WEATHER: Record<Settings['weather'], string> = { clear: 'sun', cloudy: 'cloud', rain: 'rain', snow: 'snow', fog: 'fog' };
+
+const clock = (t: number) => {
+  const h = Math.floor(t) % 24;
+  const m = Math.floor((t - Math.floor(t)) * 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+};
+
+/** Time of day, day cycle, weather and cloud toggles (visual only, never exported). */
+function envBar(app: App): HTMLElement {
+  const s = app.settings;
+  const timeIcon = h('span', { class: 'env-icon' });
+  const label = h('span', { class: 'env-time' });
+  const slider = h('input', {
+    type: 'range',
+    min: 0,
+    max: 24,
+    step: 0.25,
+    value: String(s.time),
+    title: 'Time of day',
+    oninput: () => app.setEnvironment({ time: Number(slider.value), dayCycle: false }),
+  });
+  const play = h('button', { class: 'icon-btn', onclick: () => app.setEnvironment({ dayCycle: !s.dayCycle }) });
+  const presets = h(
+    'div',
+    { class: 'env-presets' },
+    ([['Dawn', 6.6], ['Noon', 12], ['Dusk', 17.4], ['Night', 22.5]] as [string, number][]).map(([n, t]) =>
+      h('button', { class: 'ghost small', title: `Set the time to ${clock(t)}`, onclick: () => app.setEnvironment({ time: t, dayCycle: false }) }, n),
+    ),
+  );
+  const weather = h(
+    'div',
+    { class: 'segmented env-weather' },
+    WEATHERS.map((w) =>
+      h('button', { 'data-weather': w.id, title: w.label, onclick: () => app.setEnvironment({ weather: w.id }) }, svgIcon(ICONS[ICON_FOR_WEATHER[w.id]], 16)),
+    ),
+  );
+  const clouds = h('button', { class: 'icon-btn', title: 'Show clouds', onclick: () => app.setEnvironment({ clouds: !s.clouds }) }, svgIcon(ICONS.cloud, 18));
+
+  const sync = () => {
+    const t = app.view.env.time;
+    if (document.activeElement !== slider) slider.value = String(t);
+    label.textContent = clock(t);
+    clear(timeIcon).append(svgIcon(ICONS[t >= 6.2 && t < 18.3 ? 'sun' : 'moon'], 18));
+    clear(play).append(svgIcon(ICONS[s.dayCycle ? 'pause' : 'play'], 16));
+    play.title = s.dayCycle ? 'Stop the day cycle' : 'Play the day cycle';
+    play.classList.toggle('active', s.dayCycle);
+    clouds.classList.toggle('active', s.clouds);
+    weather.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.weather === s.weather));
+  };
+  app.on('environment', sync);
+  // Keep the clock moving while the day cycle plays.
+  window.setInterval(() => {
+    if (s.dayCycle) {
+      s.time = app.view.env.time;
+      sync();
+    }
+  }, 500);
+  window.addEventListener('beforeunload', () => {
+    if (s.dayCycle) {
+      s.time = app.view.env.time;
+      app.saveSettings();
+    }
+  });
+  sync();
+  return h('div', { class: 'envbar panel' }, timeIcon, slider, label, play, presets, h('span', { class: 'env-sep' }), weather, clouds);
 }
 
 function statusBar(app: App): HTMLElement {

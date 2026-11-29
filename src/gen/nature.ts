@@ -1,8 +1,9 @@
 import { withProps } from '../core/blockstate';
-import { rand3, valueNoise2 } from '../core/rng';
+import { hash3, rand3, valueNoise2 } from '../core/rng';
 import type { GenContext } from './context';
+import { applyWeathering, groundCover, standing } from './decor';
 import { polylineCells } from './lines';
-import { clamp, type PathShape, type TreeShape, type WallShape } from './shapes';
+import { clamp, type PathShape, type Pt, type TreeShape, type WallShape } from './shapes';
 
 const leafState = (s: string) => withProps(s, { persistent: 'true', waterlogged: 'false' });
 
@@ -20,7 +21,7 @@ export function genWall(s: WallShape, g: GenContext): void {
     if (s.posts) {
       for (const [x, z] of s.points) {
         g.set(x, by, z, g.oriented('log', x, by, z, 'minecraft:oak_log', 'y'));
-        g.set(x, by + 1, z, g.role('light', x, by + 1, z, 'minecraft:lantern'));
+        g.set(x, by + 1, z, standing(g.role('light', x, by + 1, z, 'minecraft:lantern')));
       }
     }
     return;
@@ -64,12 +65,13 @@ export function genWall(s: WallShape, g: GenContext): void {
           if (s.crenellations && (corner || (Math.abs(dx) === r) !== (Math.abs(dz) === r) && (dx + dz) % 2 === 0)) {
             g.set(x, by + h + 1, z, g.role('wall', x, by + h + 1, z, 'minecraft:stone_bricks'));
           } else if (!s.crenellations && dx === 0 && dz === 0) {
-            g.set(x, by + h + 1, z, g.role('light', x, by + h + 1, z, 'minecraft:lantern'));
+            g.set(x, by + h + 1, z, standing(g.role('light', x, by + h + 1, z, 'minecraft:lantern')));
           }
         }
       }
     }
   }
+  applyWeathering(g, s.weathering, by);
 }
 
 export function genPath(s: PathShape, g: GenContext): void {
@@ -91,6 +93,53 @@ export function genPath(s: PathShape, g: GenContext): void {
     }
     g.soft(x, by - 1, z, g.role('path', x, by - 1, z, 'minecraft:gravel'));
   }
+
+  // Grass and flowers along the edges, just outside the path.
+  if (s.flowers) {
+    for (const { x, z, d } of polylineCells(s.points, w, fringe + 2).values()) {
+      if (g.has(x, by - 1, z) || d < inner) continue;
+      if (rand3(x, by, z, s.seed + 3) > 0.55) continue;
+      groundCover(g, x, by, z, 0.45);
+    }
+  }
+
+  // Lamp posts every 8 blocks, alternating sides.
+  if (s.lamps && s.points.length > 1) {
+    const off = w / 2 + (s.ragged ? 1.6 : 1);
+    let side = 1;
+    for (const [px, pz, tx, tz] of samplePolyline(s.points, 8, 3)) {
+      const lx = Math.round(px - tz * off * side);
+      const lz = Math.round(pz + tx * off * side);
+      side = -side;
+      if (g.has(lx, by - 1, lz)) continue;
+      const post = g.role('fence', lx, by, lz, 'minecraft:oak_fence');
+      g.set(lx, by, lz, post);
+      g.set(lx, by + 1, lz, post);
+      g.set(lx, by + 2, lz, standing(g.role('light', lx, by + 2, lz, 'minecraft:lantern')));
+    }
+  }
+}
+
+/** Points (with unit tangent) every `step` blocks along a polyline, starting at `start`. */
+export function samplePolyline(pts: Pt[], step: number, start: number): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  let next = start;
+  let acc = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len === 0) continue;
+    const tx = (bx - ax) / len;
+    const tz = (bz - az) / len;
+    while (next <= acc + len) {
+      const t = next - acc;
+      out.push([ax + tx * t, az + tz * t, tx, tz]);
+      next += step;
+    }
+    acc += len;
+  }
+  return out;
 }
 
 const SPECIES: Record<string, [string, string]> = {
@@ -104,6 +153,7 @@ export function genTree(s: TreeShape, g: GenContext): void {
   const h = clamp(s.height, 3, 32);
   const { x, z, seed } = s;
   const species = SPECIES[s.species] ?? SPECIES.oak;
+  const broadleaf = s.species === 'oak' || s.species === 'palette';
   const by = s.baseY;
   const logOf = (y: number) =>
     s.species === 'palette' ? g.oriented('log', x, y, z, 'minecraft:oak_log', 'y') : withProps(species[0], { axis: 'y' });
@@ -147,5 +197,35 @@ export function genTree(s: TreeShape, g: GenContext): void {
     blob(top, 2.2, 2.6, 2, 1);
   } else {
     blob(top, Math.min(4, 2 + h / 5), 2.4, 2, 1);
+  }
+
+  // Tall broadleaf trees grow a branch or two with their own small canopy.
+  if (broadleaf && h >= 6) {
+    const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const n = 1 + (hash3(x, by, z, seed) % 2);
+    for (let b = 0; b < n; b++) {
+      const [dx, dz] = dirs[hash3(x, b, z, seed + 3) % 4];
+      const len = 2 + (hash3(b, x, z, seed) % 2);
+      const y0 = by + Math.floor(h * 0.55) + b;
+      for (let i = 1; i <= len; i++) {
+        const bx = x + dx * i;
+        const bz = z + dz * i;
+        const yy = y0 + Math.floor(i / 2);
+        const log = s.species === 'palette' ? g.role('log', bx, yy, bz, 'minecraft:oak_log') : species[0];
+        g.set(bx, yy, bz, withProps(log, { axis: dx !== 0 ? 'x' : 'z' }));
+      }
+      const ex = x + dx * len;
+      const ez = z + dz * len;
+      const ey = y0 + Math.floor(len / 2) + 1;
+      const R = 2;
+      for (let ddx = -R; ddx <= R; ddx++) {
+        for (let ddy = -1; ddy <= 1; ddy++) {
+          for (let ddz = -R; ddz <= R; ddz++) {
+            if (ddx * ddx + ddz * ddz + ddy * ddy * 2 > 5 - rand3(ex + ddx, ey + ddy, ez + ddz, seed) * 1.5) continue;
+            g.soft(ex + ddx, ey + ddy, ez + ddz, leafOf(ex + ddx, ey + ddy, ez + ddz));
+          }
+        }
+      }
+    }
   }
 }

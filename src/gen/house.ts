@@ -1,5 +1,7 @@
-import { type Dir, OPPOSITE, withProps } from '../core/blockstate';
+import { type Dir, DIR_VEC, OPPOSITE, withProps } from '../core/blockstate';
+import { hash3, rand3 } from '../core/rng';
 import type { GenContext } from './context';
+import { applyWeathering, bush, flowerAt, groundCover, hanging, POTTED, standing, trapdoorFor } from './decor';
 import { clamp, type HouseShape } from './shapes';
 
 /** Evenly spaced, centred window indices (0-based) along a wall run of length L. */
@@ -29,6 +31,8 @@ const F = {
   roofBlock: 'minecraft:spruce_planks',
   trim: 'minecraft:spruce_planks',
   door: 'minecraft:oak_door',
+  light: 'minecraft:lantern',
+  leaves: 'minecraft:oak_leaves',
 };
 
 interface Side {
@@ -97,22 +101,32 @@ export function genHouse(s: HouseShape, g: GenContext): void {
     { dir: 'east', cells: run(x1, z0 + 1, 0, 1, D - 2) },
   ];
 
+  const windowIdx = new Map<Dir, Set<number>>();
   for (const side of sides) {
     const idx = windowPositions(side.cells.length, s.windowSpacing);
+    windowIdx.set(side.dir, new Set(idx));
     for (let f = 0; f < floors; f++) {
       const lo = f * fh + 2;
       const hi = Math.min(f * fh + fh - 1, Math.max(lo, f * fh + fh - 2));
       for (const i of idx) {
         const [x, z] = side.cells[i];
         for (let yy = lo; yy <= hi; yy++) g.set(x, by + yy, z, g.role('window', x, by + yy, z, F.window));
+        // Most windows are lit at night (the house has interior lamps unless it is plain).
+        if (s.details !== 'plain' && hash3(i, f, side.cells.length, s.seed) % 5 !== 0) {
+          const v = DIR_VEC[side.dir];
+          for (let yy = lo; yy <= hi; yy++) g.out.fx.push({ kind: 'window', x: x + 0.5 - v[0] * 0.65, y: by + yy + 0.5, z: z + 0.5 - v[2] * 0.65 });
+        }
       }
     }
   }
 
+  let doorAt: { x: number; z: number; dir: Dir; i: number } | null = null;
   if (s.door) {
     const side = sides.find((sd) => sd.dir === s.doorSide) ?? sides[1];
     if (side.cells.length > 0) {
-      const [x, z] = side.cells[Math.floor((side.cells.length - 1) / 2)];
+      const i = Math.floor((side.cells.length - 1) / 2);
+      const [x, z] = side.cells[i];
+      doorAt = { x, z, dir: side.dir, i };
       const door = g.role('door', x, by, z, F.door);
       const base = { facing: OPPOSITE[side.dir], hinge: 'left', open: 'false', powered: 'false' };
       g.set(x, by, z, withProps(door, { ...base, half: 'lower' }));
@@ -220,5 +234,118 @@ export function genHouse(s: HouseShape, g: GenContext): void {
     const cx = x1 - 1;
     const cz = z0 + 1;
     for (let y = by; y <= roofPeak + 2; y++) g.set(cx, y, cz, g.role('foundation', cx, y, cz, F.foundation));
+    g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5 });
+  }
+
+  const level = s.details === 'lush' ? 2 : s.details === 'plain' ? 0 : 1;
+  if (level > 0) {
+    houseDetails(g, s, { x0, x1, z0, z1, by, fh, floors, sides, windowIdx, doorAt, level });
+  }
+  applyWeathering(g, s.weathering, by);
+}
+
+interface HouseInfo {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  by: number;
+  fh: number;
+  floors: number;
+  sides: Side[];
+  windowIdx: Map<Dir, Set<number>>;
+  doorAt: { x: number; z: number; dir: Dir; i: number } | null;
+  level: number;
+}
+
+/** Shutters, flower boxes, door lanterns, a doorstep, interior lights and planting. */
+function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
+  const { x0, x1, z0, z1, by, fh, floors, level } = h;
+  const seed = s.seed;
+  // Per-house variation: not every cozy house gets every detail.
+  const hasShutters = level >= 2 || hash3(1, 2, 3, seed) % 3 !== 0;
+  const hasBoxes = level >= 2 || hash3(4, 5, 6, seed) % 2 === 0;
+  const door = g.role('door', x0, by, z0, F.door);
+  const trap = trapdoorFor(door);
+
+  for (const side of h.sides) {
+    const v = DIR_VEC[side.dir];
+    const idx = h.windowIdx.get(side.dir)!;
+    const out = (x: number, z: number): [number, number] => [x + v[0], z + v[2]];
+    for (let f = 0; f < floors; f++) {
+      const lo = f * fh + 2;
+      const hi = Math.min(f * fh + fh - 1, Math.max(lo, f * fh + fh - 2));
+      for (const i of idx) {
+        if (h.doorAt && h.doorAt.dir === side.dir && h.doorAt.i === i && f === 0) continue;
+        // Open trapdoor shutters flat against the wall on both sides of the window.
+        if (hasShutters) {
+          for (const j of [i - 1, i + 1]) {
+            if (j < 0 || j >= side.cells.length || idx.has(j)) continue;
+            if (h.doorAt && h.doorAt.dir === side.dir && h.doorAt.i === j && f === 0) continue;
+            const [ox, oz] = out(...side.cells[j]);
+            for (let yy = lo; yy <= hi; yy++) {
+              if (g.isFree(ox, by + yy, oz)) g.set(ox, by + yy, oz, withProps(trap, { facing: side.dir, half: yy === hi ? 'top' : 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+            }
+          }
+        }
+        // Flower box: a closed top-half trapdoor shelf with potted plants above it.
+        if (hasBoxes && (f === 0 || level >= 2) && lo >= 2) {
+          const [ox, oz] = out(...side.cells[i]);
+          const shelfY = by + lo - 1;
+          if (g.isFree(ox, shelfY, oz) && g.isFree(ox, shelfY + 1, oz)) {
+            g.set(ox, shelfY, oz, withProps(trap, { facing: side.dir, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
+            g.set(ox, shelfY + 1, oz, flowerAt(ox, oz, seed, POTTED));
+          }
+        }
+      }
+    }
+  }
+
+  // Door: a small path doorstep and a lantern (plus a plant on the other side when lush).
+  if (h.doorAt) {
+    const { x, z, dir } = h.doorAt;
+    const v = DIR_VEC[dir];
+    for (let k = 1; k <= 2; k++) g.soft(x + v[0] * k, by - 1, z + v[2] * k, g.role('path', x + v[0] * k, by - 1, z + v[2] * k, 'minecraft:gravel'));
+    const perp: [number, number] = [v[2], -v[0]];
+    const sideA = hash3(7, 8, 9, seed) % 2 === 0 ? 1 : -1;
+    const lx = x + v[0] + perp[0] * sideA;
+    const lz = z + v[2] + perp[1] * sideA;
+    if (g.isFree(lx, by, lz)) g.set(lx, by, lz, standing(g.role('light', lx, by, lz, F.light)));
+    if (level >= 2) {
+      const px = x + v[0] - perp[0] * sideA;
+      const pz = z + v[2] - perp[1] * sideA;
+      if (g.isFree(px, by, pz)) g.set(px, by, pz, flowerAt(px, pz, seed + 1, POTTED));
+    }
+  }
+
+  // Interior lights: one hanging lamp per floor, centred under the ceiling.
+  const cx = Math.floor((x0 + x1) / 2);
+  const cz = Math.floor((z0 + z1) / 2);
+  if (x1 - x0 >= 3 && z1 - z0 >= 3) {
+    for (let f = 0; f < floors; f++) {
+      const y = by + (f + 1) * fh - 1;
+      const light = g.role('light', cx, y, cz, F.light);
+      if (/lantern/.test(light)) g.set(cx, y, cz, hanging(light));
+      else g.set(cx, by + f * fh + (f === 0 ? 0 : 1), cz, light);
+    }
+  }
+
+  // Planting around the base: grass, flowers and the odd bush.
+  const density = level >= 2 ? 0.75 : 0.3;
+  const leaves = g.role('leaves', x0, by, z0, F.leaves);
+  const doorCells = new Set<string>();
+  if (h.doorAt) {
+    const v = DIR_VEC[h.doorAt.dir];
+    for (let k = 1; k <= 2; k++) doorCells.add(`${h.doorAt.x + v[0] * k},${h.doorAt.z + v[2] * k}`);
+  }
+  for (let x = x0 - 1; x <= x1 + 1; x++) {
+    for (let z = z0 - 1; z <= z1 + 1; z++) {
+      if (x >= x0 && x <= x1 && z >= z0 && z <= z1) continue;
+      if (doorCells.has(`${x},${z}`)) continue;
+      const r = rand3(x, by, z, seed + 17);
+      if (r > density) continue;
+      if (level >= 2 && r < 0.12) bush(g, x, by, z, leaves);
+      else groundCover(g, x, by, z, level >= 2 ? 0.6 : 0.3);
+    }
   }
 }

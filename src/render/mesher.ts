@@ -2,12 +2,15 @@ import { blockName } from '../core/blockstate';
 import { CHUNK, registry, type VoxelWorld } from '../core/voxels';
 import type { BlockBakery } from '../mc/assets';
 import { DIR_VEC } from '../core/blockstate';
+import { lightOf } from '../mc/light';
 
 export interface MeshData {
   positions: Float32Array;
   normals: Float32Array;
   uvs: Float32Array;
   colors: Float32Array;
+  /** Per-vertex emission (0 or 1): light-emitting blocks glow at night. */
+  glows: Float32Array;
   indices: Uint32Array;
 }
 
@@ -16,6 +19,7 @@ class Builder {
   nrm: number[] = [];
   uv: number[] = [];
   col: number[] = [];
+  glow: number[] = [];
   idx: number[] = [];
   get empty() {
     return this.idx.length === 0;
@@ -27,6 +31,7 @@ class Builder {
       normals: new Float32Array(this.nrm),
       uvs: new Float32Array(this.uv),
       colors: new Float32Array(this.col),
+      glows: new Float32Array(this.glow),
       indices: new Uint32Array(this.idx),
     };
   }
@@ -43,6 +48,16 @@ function tintRGB(hex: number): [number, number, number] {
     tintCache.set(hex, t);
   }
   return t;
+}
+
+const glowCache = new Map<number, number>();
+function glowOf(id: number): number {
+  let g = glowCache.get(id);
+  if (g === undefined) {
+    g = lightOf(registry.state(id)) ? 1 : 0;
+    glowCache.set(id, g);
+  }
+  return g;
 }
 
 const nameCache = new Map<number, string>();
@@ -74,6 +89,7 @@ export function meshChunk(world: VoxelWorld, bakery: BlockBakery, cx: number, cy
         if (id === 0) continue;
         const baked = bakery.bakeId(id);
         const leaves = nameOf(id).endsWith('_leaves');
+        const glow = glowOf(id);
         for (const q of baked.quads) {
           let ao: number[] | null = null;
           if (q.cullface) {
@@ -115,6 +131,7 @@ export function meshChunk(world: VoxelWorld, bakery: BlockBakery, cx: number, cy
           for (let c = 0; c < 4; c++) {
             out.pos.push(x + q.pos[c * 3], y + q.pos[c * 3 + 1], z + q.pos[c * 3 + 2]);
             out.nrm.push(q.normal[0], q.normal[1], q.normal[2]);
+            out.glow.push(glow);
             out.uv.push(q.uv[c * 2], q.uv[c * 2 + 1]);
             const l = ao ? AO_LEVELS[ao[c]] : 1;
             if (tint) out.col.push(tint[0] * l, tint[1] * l, tint[2] * l);

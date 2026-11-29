@@ -153,6 +153,30 @@ describe.skipIf(!jar)('real Minecraft assets', () => {
     expect(bakery.defaultState('minecraft:oak_log')).toContain('axis=y');
   });
 
+  it('every block the generators can place exists in this version', async () => {
+    const { SceneBuilder, emptyScene } = await import('../src/gen/scene');
+    const { defaultsFor } = await import('../src/gen/shapes');
+    const pal = new Map(PRESET_PALETTES.map((p) => [p.id, p]));
+    const shapes = [];
+    for (const p of PRESET_PALETTES) {
+      for (let seed = 0; seed < 6; seed++) {
+        const mk = (kind: Parameters<typeof defaultsFor>[0], over: object) => ({ ...defaultsFor(kind, p.id), seed, ...over });
+        const off = seed * 40;
+        shapes.push(
+          mk('house', { x0: off, z0: 0, x1: off + 10, z1: 8, floors: 2, chimney: true, details: 'lush', weathering: 3 }),
+          mk('tower', { cx: off, cz: 30, weathering: 3, roof: seed % 2 ? 'cone' : 'crenellated' }),
+          mk('wall', { points: [[off, 50], [off + 20, 50]], weathering: 3 }),
+          mk('path', { points: [[off, 60], [off + 30, 60]], lamps: true, flowers: true }),
+          mk('tree', { x: off, z: 70, height: 8, species: 'palette' }),
+          ...(['meadow', 'flowers', 'farm', 'pond'] as const).map((style, i) => mk('garden', { cx: off + i * 12, cz: 90, radius: 5, style })),
+        );
+      }
+    }
+    const { world } = new SceneBuilder().build({ ...emptyScene(), shapes: shapes as never }, pal);
+    const missing = [...new Set([...world.counts().keys()].map(blockName))].filter((n) => !raw.blockstates.has(n));
+    expect(missing).toEqual([]);
+  });
+
   it('every preset palette block exists in this version', () => {
     const missing: string[] = [];
     for (const p of PRESET_PALETTES) for (const list of Object.values(p.roles)) for (const b of list) if (!raw.blockstates.has(blockName(b.block))) missing.push(`${p.name}: ${b.block}`);
