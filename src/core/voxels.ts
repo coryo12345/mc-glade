@@ -137,6 +137,28 @@ export class VoxelWorld {
     return dirty;
   }
 
+  /**
+   * Chunks that need re-meshing after changing from `other` to this world: chunks of changed
+   * blocks plus neighbouring chunks when a change touches a chunk border (face culling and AO
+   * look one block across).
+   */
+  dirtyChunks(other: VoxelWorld): Set<string> {
+    const dirty = new Set<string>();
+    const mark = (k: number) => {
+      const [x, y, z] = unpackKey(k);
+      const lx = ((x % CHUNK) + CHUNK) % CHUNK;
+      const ly = ((y % CHUNK) + CHUNK) % CHUNK;
+      const lz = ((z % CHUNK) + CHUNK) % CHUNK;
+      const dxs = lx === 0 ? [-1, 0] : lx === CHUNK - 1 ? [0, 1] : [0];
+      const dys = ly === 0 ? [-1, 0] : ly === CHUNK - 1 ? [0, 1] : [0];
+      const dzs = lz === 0 ? [-1, 0] : lz === CHUNK - 1 ? [0, 1] : [0];
+      for (const dx of dxs) for (const dy of dys) for (const dz of dzs) dirty.add(chunkKeyOf(x + dx, y + dy, z + dz));
+    };
+    for (const [k, v] of this.blocks) if (other.blocks.get(k) !== v) mark(k);
+    for (const k of other.blocks.keys()) if (!this.blocks.has(k)) mark(k);
+    return dirty;
+  }
+
   /** Count of each block state. */
   counts(): Map<string, number> {
     const m = new Map<string, number>();

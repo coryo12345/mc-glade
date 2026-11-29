@@ -1,0 +1,226 @@
+import { type App, TOOLS } from '../app';
+import { KIND_LABEL, PARAMS, type Shape, type ShapeKind } from '../gen/shapes';
+import { downloadBlob, pickFiles, type ProjectFile } from '../storage';
+import { assetsDialog, exportDialog, helpDialog, paletteDialog } from './dialogs';
+import { clear, h, ICONS, svgIcon } from './dom';
+import { blockIcon } from './icons';
+import { blockPicker, paramEditor, prettyName, stateEditor, toast } from './widgets';
+
+export function mountUI(app: App, root: HTMLElement): void {
+  root.append(topBar(app), toolBar(app), sideBar(app), statusBar(app));
+}
+
+function iconButton(icon: string, title: string, onclick: () => void, label?: string): HTMLButtonElement {
+  return h('button', { class: label ? 'btn' : 'icon-btn', title, onclick }, svgIcon(ICONS[icon], 18), label ?? null);
+}
+
+function topBar(app: App): HTMLElement {
+  const undo = iconButton('undo', 'Undo (Ctrl+Z)', () => app.undo());
+  const redo = iconButton('redo', 'Redo (Ctrl+Y)', () => app.redo());
+  const assets = h('button', { class: 'btn assets', onclick: () => assetsDialog(app) });
+  const nameInput = h('input', {
+    class: 'scene-name',
+    value: app.scene.name,
+    title: 'Build name',
+    onchange: () => {
+      app.scene.name = nameInput.value;
+      app.commit();
+    },
+  });
+  const sync = () => {
+    undo.disabled = !app.canUndo;
+    redo.disabled = !app.canRedo;
+    if (document.activeElement !== nameInput) nameInput.value = app.scene.name;
+    clear(assets).append(svgIcon(ICONS.cube, 16), app.bakery.hasAssets ? `Minecraft ${app.bakery.raw?.version?.id ?? '(custom)'}` : 'Load Minecraft assets');
+    assets.classList.toggle('attention', !app.bakery.hasAssets);
+  };
+  app.on('scene', sync);
+  app.on('assets', sync);
+  sync();
+
+  const save = () => {
+    const file: ProjectFile = app.projectFile();
+    downloadBlob(JSON.stringify(file), `${(app.scene.name || 'build').replace(/[^\w-]+/g, '_')}.mcglade.json`, 'application/json');
+  };
+  const open = async () => {
+    const [f] = await pickFiles('.json');
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text()) as ProjectFile;
+      if (data.format !== 'mc-glade' || !data.scene) throw new Error('Not an MC Glade project');
+      app.loadProject(data);
+      toast(`Opened ${f.name}`);
+    } catch (e) {
+      toast(String((e as Error).message || e), 'error');
+    }
+  };
+  const newScene = () => {
+    if (app.scene.shapes.length && !confirm('Start a new build? (You can undo this.)')) return;
+    app.newScene();
+  };
+
+  return h(
+    'header',
+    { class: 'topbar panel' },
+    h('div', { class: 'brand' }, h('span', { class: 'logo' }, '◆'), 'MC Glade'),
+    nameInput,
+    h('div', { class: 'group' }, iconButton('new', 'New build', newScene), iconButton('open', 'Open project', open), iconButton('save', 'Save project', save)),
+    h('div', { class: 'group' }, undo, redo),
+    h('div', { class: 'spacer' }),
+    assets,
+    iconButton('palette', 'Edit block palettes', () => paletteDialog(app), 'Palettes'),
+    h('button', { class: 'btn primary', onclick: () => exportDialog(app) }, svgIcon(ICONS.export, 16), 'Export'),
+    iconButton('help', 'Controls', helpDialog),
+  );
+}
+
+function toolBar(app: App): HTMLElement {
+  const buttons = TOOLS.map((t) =>
+    h('button', { class: 'tool', title: `${t.label} (${t.key})`, 'data-tool': t.id, onclick: () => app.setTool(t.id) }, svgIcon(ICONS[t.id], 22), h('span', null, t.label)),
+  );
+  const sync = () => buttons.forEach((b) => b.classList.toggle('active', b.dataset.tool === app.tool));
+  app.on('tool', sync);
+  sync();
+  return h('nav', { class: 'toolbar panel' }, buttons);
+}
+
+function paletteSelect(app: App, value: string, onChange: (id: string) => void): HTMLElement {
+  const sel = h(
+    'select',
+    { onchange: () => onChange(sel.value) },
+    app.palettes.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name)),
+  );
+  return h(
+    'div',
+    { class: 'field col' },
+    h('span', null, 'Palette'),
+    h('div', { class: 'row' }, sel, h('button', { class: 'icon-btn', title: 'Edit palette', onclick: () => paletteDialog(app, sel.value) }, svgIcon(ICONS.palette, 18))),
+  );
+}
+
+function sideBar(app: App): HTMLElement {
+  const context = h('div', { class: 'section' });
+  const layers = h('div', { class: 'section layers' });
+  let renderCurrentBlock: (() => void) | null = null;
+  app.on('block', () => renderCurrentBlock?.());
+
+  const renderContext = () => {
+    clear(context);
+    renderCurrentBlock = null;
+    const sel = app.selected;
+    if (sel) {
+      context.append(
+        h('div', { class: 'section-head' }, h('h3', null, KIND_LABEL[sel.kind]), h('span', { class: 'muted small' }, 'selected')),
+        paletteSelect(app, sel.paletteId, (id) => app.updateShapeParam(sel, 'paletteId', id)),
+        shapeParams(app, sel),
+        h(
+          'div',
+          { class: 'row actions' },
+          h('button', { class: 'btn small', title: 'New random variation', onclick: () => app.updateShapeParam(sel, 'seed', Math.floor(Math.random() * 1e6)) }, svgIcon(ICONS.dice, 16), 'Reroll'),
+          h('button', { class: 'btn small', title: 'Duplicate (Ctrl+D)', onclick: () => app.duplicateSelected() }, svgIcon(ICONS.copy, 16), 'Copy'),
+          h('button', { class: 'btn small danger', title: 'Delete (Del)', onclick: () => app.deleteShape(sel.id) }, svgIcon(ICONS.trash, 16), 'Delete'),
+        ),
+      );
+      return;
+    }
+    if (app.tool === 'block') {
+      const current = h('div', { class: 'current-block' });
+      const renderCurrent = () => {
+        clear(current).append(
+          h('img', { src: blockIcon(app.bakery, app.blockState), alt: '' }),
+          h('div', null, h('b', null, prettyName(app.blockState)), stateEditor(app.bakery, app.blockState, (s) => app.setBlockState(s))),
+        );
+      };
+      renderCurrent();
+      renderCurrentBlock = renderCurrent;
+      context.append(
+        h('div', { class: 'section-head' }, h('h3', null, 'Block')),
+        current,
+        blockPicker(app.bakery, (n) => app.setBlockState(app.bakery.defaultState(n)), { selected: app.blockState }),
+      );
+      return;
+    }
+    const kind = app.tool as ShapeKind;
+    if (kind in PARAMS) {
+      const tpl = app.templates[kind];
+      context.append(
+        h('div', { class: 'section-head' }, h('h3', null, `New ${KIND_LABEL[kind].toLowerCase()}`)),
+        paletteSelect(app, app.activePaletteId, (id) => {
+          app.activePaletteId = id;
+          for (const t of Object.values(app.templates)) t.paletteId = id;
+        }),
+        shapeParams(app, tpl),
+      );
+      return;
+    }
+    context.append(
+      h('div', { class: 'section-head' }, h('h3', null, app.tool === 'erase' ? 'Erase' : 'Select')),
+      h('p', { class: 'muted' }, app.tool === 'erase' ? 'Click or drag across blocks to remove them.' : 'Click any building to select and edit it.'),
+    );
+  };
+
+  const renderLayers = () => {
+    clear(layers);
+    const edits = Object.keys(app.scene.edits).length;
+    layers.append(h('div', { class: 'section-head' }, h('h3', null, 'Scene'), h('span', { class: 'muted small' }, `${app.scene.shapes.length} shapes`)));
+    const list = h('div', { class: 'layer-list' });
+    [...app.scene.shapes].reverse().forEach((s) => {
+      const pal = app.palette(s.paletteId);
+      list.append(
+        h(
+          'div',
+          { class: `layer${s.id === app.selectedId ? ' active' : ''}`, onclick: () => app.select(s.id) },
+          svgIcon(ICONS[s.kind], 16),
+          h('span', { class: 'grow' }, KIND_LABEL[s.kind], h('span', { class: 'muted small' }, ` · ${pal?.name ?? '?'}`)),
+          h('button', { class: 'icon-btn tiny', title: 'Bring forward (drawn later, wins overlaps)', onclick: (e: Event) => (e.stopPropagation(), app.moveShapeOrder(s.id, 1)) }, svgIcon(ICONS.up, 14)),
+          h('button', { class: 'icon-btn tiny', title: 'Send backward', onclick: (e: Event) => (e.stopPropagation(), app.moveShapeOrder(s.id, -1)) }, svgIcon(ICONS.down, 14)),
+          h('button', { class: 'icon-btn tiny', title: 'Delete', onclick: (e: Event) => (e.stopPropagation(), app.deleteShape(s.id)) }, svgIcon(ICONS.close, 14)),
+        ),
+      );
+    });
+    if (!app.scene.shapes.length) list.append(h('p', { class: 'muted small' }, 'Pick the House tool and drag on the grass to start.'));
+    layers.append(list);
+    if (edits) layers.append(h('div', { class: 'row between small' }, h('span', { class: 'muted' }, `${edits} manual block edits`), h('button', { class: 'ghost small', onclick: () => app.clearEdits() }, 'Clear')));
+  };
+
+  let lastLayersKey = '';
+  const maybeLayers = () => {
+    const key = JSON.stringify([app.scene.shapes.map((s) => [s.id, s.kind, s.paletteId]), app.selectedId, Object.keys(app.scene.edits).length]);
+    if (key === lastLayersKey) return;
+    lastLayersKey = key;
+    renderLayers();
+  };
+
+  app.on('selection', () => (renderContext(), maybeLayers()));
+  app.on('tool', renderContext);
+  app.on('assets', () => (renderContext(), renderLayers()));
+  app.on('palettes', () => (renderContext(), renderLayers()));
+  app.on('scene', maybeLayers);
+  renderContext();
+  renderLayers();
+  return h('aside', { class: 'sidebar panel' }, context, layers);
+}
+
+function shapeParams(app: App, target: Shape): HTMLElement {
+  return paramEditor(PARAMS[target.kind], target as unknown as Record<string, unknown>, (k, v) => app.updateShapeParam(target, k, v));
+}
+
+function statusBar(app: App): HTMLElement {
+  const hint = h('span', { class: 'hint' });
+  const status = h('span', { class: 'status' });
+  const bar = h('span', { class: 'progress' }, h('span'));
+  const stats = h('span', { class: 'stats' });
+  const sync = () => {
+    hint.textContent = TOOLS.find((t) => t.id === app.tool)?.hint ?? '';
+    status.textContent = app.status;
+    bar.style.display = app.statusProgress === null ? 'none' : '';
+    (bar.firstChild as HTMLElement).style.width = `${Math.round((app.statusProgress ?? 0) * 100)}%`;
+    const s = app.stats();
+    stats.textContent = s.size ? `${s.blocks.toLocaleString()} blocks · ${s.size.join('×')}` : 'Empty';
+  };
+  app.on('tool', sync);
+  app.on('status', sync);
+  app.on('scene', sync);
+  sync();
+  return h('footer', { class: 'statusbar panel' }, hint, h('span', { class: 'spacer' }), status, bar, stats);
+}
