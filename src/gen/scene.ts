@@ -1,6 +1,6 @@
 import { isAir } from '../core/blockstate';
 import { type Palette, PRESET_PALETTES, RolePicker } from '../core/palette';
-import { postProcess } from '../core/postprocess';
+import { heuristicIsSolid, postProcess } from '../core/postprocess';
 import { packKey, registry, VoxelWorld } from '../core/voxels';
 import { type Fx, GenContext, type ShapeOutput } from './context';
 import { genGarden } from './garden';
@@ -65,8 +65,8 @@ export class SceneBuilder {
   build(scene: SceneData, palettes: Map<string, Palette>): BuildResult {
     const world = new VoxelWorld();
     const owner = new Map<number, string>();
-    const fx: Fx[] = [];
     const live = new Set<string>();
+    const outs: { id: string; out: ShapeOutput }[] = [];
     for (const shape of scene.shapes) {
       live.add(shape.id);
       const palette = palettes.get(shape.paletteId) ?? palettes.values().next().value ?? PRESET_PALETTES[0];
@@ -76,24 +76,50 @@ export class SceneBuilder {
         entry = { key, out: generateShape(shape, palette) };
         this.cache.set(shape.id, entry);
       }
-      fx.push(...entry.out.fx);
-      for (const [k, id] of entry.out.soft) {
-        if (!world.blocks.has(k)) {
+      outs.push({ id: shape.id, out: entry.out });
+    }
+
+    // Which buildings enclose each cell. A shape's blocks inside another building's interior
+    // are dropped, so overlapping buildings merge: walls open up and roofs intersect.
+    const inside = new Map<number, string | string[]>();
+    for (const { id, out } of outs) {
+      for (const k of out.interior) {
+        const cur = inside.get(k);
+        if (cur === undefined) inside.set(k, id);
+        else if (typeof cur === 'string') {
+          if (cur !== id) inside.set(k, [cur, id]);
+        } else if (!cur.includes(id)) cur.push(id);
+      }
+    }
+    const blocked = (k: number, id: string) => {
+      const c = inside.get(k);
+      return c !== undefined && (typeof c === 'string' ? c !== id : !c.includes(id));
+    };
+
+    for (const { id: shapeId, out } of outs) {
+      for (const [k, id] of out.soft) {
+        if (!world.blocks.has(k) && !blocked(k, shapeId)) {
           world.blocks.set(k, id);
-          owner.set(k, shape.id);
+          owner.set(k, shapeId);
         }
       }
-      for (const [k, id] of entry.out.hard) {
+      for (const [k, id] of out.hard) {
+        if (blocked(k, shapeId)) continue;
         if (id === 0) {
           world.blocks.delete(k);
           owner.delete(k);
         } else {
           world.blocks.set(k, id);
-          owner.set(k, shape.id);
+          owner.set(k, shapeId);
         }
       }
     }
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
+    if (inside.size) this.openSharedWalls(world, owner, inside);
+
+    // Effects tied to a block (lit windows, chimney smoke) disappear with it.
+    const fx: Fx[] = [];
+    for (const { id, out } of outs) for (const f of out.fx) if (!('at' in f) || f.at === undefined || owner.get(f.at) === id) fx.push(f);
 
     const shadowed = new Set<number>();
     for (const [pos, state] of Object.entries(scene.edits ?? {})) {
@@ -106,5 +132,53 @@ export class SceneBuilder {
     }
     postProcess(world, { isSolid: this.isSolid });
     return { world, owner, shadowed, fx };
+  }
+
+  /**
+   * Buildings that share a wall line, or stand wall to wall, are joined: wall cells (one or two
+   * thick) with one building's interior on one side and another building's on the other are
+   * removed, or patched with floor where floors meet on both sides.
+   */
+  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>): void {
+    const solid = (k: number) => {
+      const id = world.blocks.get(k);
+      return id !== undefined && (this.isSolid ?? heuristicIsSolid)(registry.state(id));
+    };
+    const ids = (k: number): string[] => {
+      const c = inside.get(k)!;
+      return typeof c === 'string' ? [c] : c;
+    };
+    const other = (a: string[], k: number) => inside.has(k) && ids(k).some((id) => !a.includes(id));
+    const DX = packKey(1, 0, 0) - packKey(0, 0, 0);
+    const DZ = packKey(0, 0, 1) - packKey(0, 0, 0);
+    const open = new Map<number, number>();
+    for (const k of inside.keys()) {
+      const a = ids(k);
+      for (const d of [DX, -DX, DZ, -DZ]) {
+        const n1 = k + d;
+        if (inside.has(n1) || !owner.has(n1)) continue;
+        const n2 = n1 + d;
+        let far = -1;
+        let thick = false;
+        if (other(a, n2)) far = n2;
+        else if (!inside.has(n2) && owner.has(n2) && other(a, n2 + d)) {
+          far = n2 + d;
+          thick = true;
+        }
+        if (far < 0) continue;
+        const fill = solid(k) && solid(far) ? k : -1;
+        open.set(n1, fill);
+        if (thick) open.set(n2, fill);
+      }
+    }
+    for (const [c, src] of open) {
+      if (src >= 0) {
+        world.blocks.set(c, world.blocks.get(src)!);
+        owner.set(c, owner.get(src) ?? owner.get(c)!);
+      } else {
+        world.blocks.delete(c);
+        owner.delete(c);
+      }
+    }
   }
 }

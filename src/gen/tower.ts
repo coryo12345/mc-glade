@@ -1,5 +1,6 @@
 import { dirFromVector, withProps } from '../core/blockstate';
 import { hash3 } from '../core/rng';
+import { packKey } from '../core/voxels';
 import type { GenContext } from './context';
 import { applyWeathering, standing, WOOL_COLORS } from './decor';
 import { clamp, type TowerShape } from './shapes';
@@ -32,6 +33,11 @@ export function genTower(s: TowerShape, g: GenContext): void {
   const disk = diskCells(r);
   const ring = ringCells(r);
   const ringSet = new Set(ring.map(([a, b]) => `${a},${b}`));
+  g.span = [by - 1, by + h];
+  for (const [dx, dz] of disk) {
+    if (ringSet.has(`${dx},${dz}`)) continue;
+    for (let y = by - 1; y < by + h; y++) g.inside(cx + dx, y, cz + dz);
+  }
 
   for (const [dx, dz] of disk) {
     const x = cx + dx;
@@ -65,7 +71,7 @@ export function genTower(s: TowerShape, g: GenContext): void {
       for (const [dx, dz] of cardinals) {
         for (const y of [by + yy, by + yy + 1]) {
           g.set(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
-          if (s.details) g.out.fx.push({ kind: 'window', x: cx + dx + 0.5 - Math.sign(dx) * 0.65, y: y + 0.5, z: cz + dz + 0.5 - Math.sign(dz) * 0.65 });
+          if (s.details) g.out.fx.push({ kind: 'window', x: cx + dx + 0.5 - Math.sign(dx) * 0.65, y: y + 0.5, z: cz + dz + 0.5 - Math.sign(dz) * 0.65, at: packKey(cx + dx, y, cz + dz) });
         }
       }
     }
@@ -108,6 +114,7 @@ export function genTower(s: TowerShape, g: GenContext): void {
   const R = r + 1;
   let y = yTop - 1;
   let k = 0;
+  g.span = [yTop - 1, yTop - 1 + (s.steep ? 2 * R : R)];
   for (;;) {
     // Steep: eave stairs, then alternating full-block / stair rings per radius step (2:1 slope).
     const rad = s.steep ? R - Math.ceil(k / 2) : R - k;
@@ -122,8 +129,12 @@ export function genTower(s: TowerShape, g: GenContext): void {
         g.set(x, y, z, withProps(g.role('roofStairs', x, y, z, 'minecraft:deepslate_tile_stairs'), { facing, half: 'bottom', waterlogged: 'false' }));
       }
     }
-    // Fill the inside of the layer so the roof is closed from below.
-    for (const [dx, dz] of diskCells(rad - 1)) if (!g.has(cx + dx, y, cz + dz)) g.set(cx + dx, y, cz + dz, g.role('roofBlock', cx + dx, y, cz + dz, 'minecraft:deepslate_tiles'));
+    // Fill the inside of the layer so the roof is closed from below. The fill counts as interior
+    // so another building's roof crossing the cone is hidden inside it.
+    for (const [dx, dz] of diskCells(rad - 1)) {
+      if (!g.has(cx + dx, y, cz + dz)) g.set(cx + dx, y, cz + dz, g.role('roofBlock', cx + dx, y, cz + dz, 'minecraft:deepslate_tiles'));
+      if (dx * dx + dz * dz < (r - 0.5) * (r - 0.5)) g.inside(cx + dx, y, cz + dz);
+    }
     k++;
     y++;
   }

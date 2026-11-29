@@ -57,6 +57,42 @@ describe('palette', () => {
     expect(p.roles.wall[0].block).toBe('minecraft:stone');
     expect(p.roles.roofStairs.length).toBeGreaterThan(0);
   });
+  it('gradient mode runs bottom to top', () => {
+    const list = [{ block: 'a', weight: 1 }, { block: 'b', weight: 1 }];
+    let lowA = 0;
+    let highB = 0;
+    for (let i = 0; i < 500; i++) {
+      if (pickBlock(list, i, 0, i % 7, 1, 'gradient', 0.05) === 'a') lowA++;
+      if (pickBlock(list, i, 20, i % 7, 1, 'gradient', 0.95) === 'b') highB++;
+    }
+    expect(lowA).toBe(500);
+    expect(highB).toBe(500);
+  });
+  it('patch mode keeps proportions but clusters blocks', () => {
+    const list = [{ block: 'a', weight: 1 }, { block: 'b', weight: 1 }];
+    let a = 0;
+    let same = 0;
+    let sameRandom = 0;
+    const N = 40;
+    for (let x = 0; x < N; x++) {
+      for (let y = 0; y < N; y++) {
+        const p = pickBlock(list, x, y, 0, 5, 'patches');
+        if (p === 'a') a++;
+        if (p === pickBlock(list, x + 1, y, 0, 5, 'patches')) same++;
+        if (pickBlock(list, x, y, 0, 5) === pickBlock(list, x + 1, y, 0, 5)) sameRandom++;
+      }
+    }
+    expect(a / (N * N)).toBeGreaterThan(0.35);
+    expect(a / (N * N)).toBeLessThan(0.65);
+    expect(same).toBeGreaterThan(sameRandom * 1.3);
+  });
+  it('keeps valid role modes when normalizing', () => {
+    const p = normalizePalette({ id: 'x', name: 'X', roles: {} as never, modes: { wall: 'gradient', roofStairs: 'bogus' as never } });
+    expect(p.modes).toEqual({ wall: 'gradient' });
+  });
+  it('presets have unique ids', () => {
+    expect(new Set(PRESET_PALETTES.map((p) => p.id)).size).toBe(PRESET_PALETTES.length);
+  });
   it('presets have every role filled', () => {
     for (const p of PRESET_PALETTES) for (const [r, list] of Object.entries(p.roles)) expect(list.length, `${p.name}.${r}`).toBeGreaterThan(0);
   });

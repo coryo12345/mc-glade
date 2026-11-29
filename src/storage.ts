@@ -5,6 +5,8 @@ import { SHAPE_KINDS, withDefaults } from './gen/shapes';
 const K_SCENE = 'mcglade.scene';
 const K_PALETTES = 'mcglade.palettes';
 const K_SETTINGS = 'mcglade.settings';
+/** Preset ids the user has already been given (new presets get added to saved palettes once). */
+const K_PRESETS_SEEN = 'mcglade.presetsSeen';
 
 export interface Settings {
   mcDir: string;
@@ -39,11 +41,35 @@ export function saveSettings(s: Settings): void {
 export function loadPalettes(): Palette[] {
   try {
     const raw = JSON.parse(localStorage.getItem(K_PALETTES) || 'null');
-    if (Array.isArray(raw) && raw.length) return raw.map(normalizePalette);
+    if (Array.isArray(raw) && raw.length) {
+      const list = raw.map(normalizePalette);
+      // Add presets introduced since the palettes were saved, but not ones the user deleted.
+      let seen: string[] | null = null;
+      try {
+        const s = JSON.parse(localStorage.getItem(K_PRESETS_SEEN) || 'null');
+        if (Array.isArray(s)) seen = s;
+      } catch {
+        /* ignore */
+      }
+      // Palettes saved before this key existed had the first seven presets (up to Brick Harbor).
+      seen ??= PRESET_PALETTES.slice(0, 7).map((p) => p.id);
+      for (const p of PRESET_PALETTES) if (!seen.includes(p.id) && !list.some((q) => q.id === p.id)) list.push(normalizePalette(JSON.parse(JSON.stringify(p))));
+      markPresetsSeen();
+      return list;
+    }
   } catch {
     /* fall through */
   }
+  markPresetsSeen();
   return JSON.parse(JSON.stringify(PRESET_PALETTES));
+}
+
+function markPresetsSeen(): void {
+  try {
+    localStorage.setItem(K_PRESETS_SEEN, JSON.stringify(PRESET_PALETTES.map((p) => p.id)));
+  } catch {
+    /* storage full or unavailable */
+  }
 }
 
 export function savePalettes(p: Palette[]): void {

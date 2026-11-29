@@ -217,3 +217,76 @@ describe('decorations and gardens', () => {
     expect([...world.counts().keys()].some((s) => s.startsWith('minecraft:lantern'))).toBe(true);
   });
 });
+
+describe('merging buildings', () => {
+  const mk = (id: string, over: Partial<HouseShape>): HouseShape => ({
+    ...(defaultsFor('house', pid) as HouseShape),
+    id,
+    seed: 3,
+    details: 'plain',
+    door: false,
+    chimney: false,
+    weathering: 0,
+    ...over,
+  });
+
+  it('opens walls and joins roofs where two houses overlap', () => {
+    const a = mk('a', { x0: 0, z0: 0, x1: 8, z1: 6, roof: 'gable', roofAxis: 'x' });
+    const b = mk('b', { x0: 4, z0: 2, x1: 10, z1: 14, roof: 'gable', roofAxis: 'z' });
+    const { world } = build(a, b);
+    // A's east wall runs through B's interior, B's north wall through A's interior: both gone.
+    expect(world.get(8, 1, 4)).toBeUndefined();
+    expect(world.get(6, 1, 2)).toBeUndefined();
+    // Each column inside both buildings has a single roof surface, not two stacked roofs.
+    for (const [x, z] of [[6, 4], [5, 3], [7, 5]]) {
+      let stairs = 0;
+      for (let y = 4; y < 30; y++) {
+        const st = world.get(x, y, z);
+        if (st && (isStairs(st) || blockName(st).endsWith('_slab'))) stairs++;
+      }
+      expect(stairs, `${x},${z}`).toBe(1);
+    }
+    // Walls outside the overlap are untouched.
+    expect(world.get(0, 1, 3)).toBeTruthy();
+    expect(world.get(10, 1, 12)).toBeTruthy();
+  });
+
+  it('removes a shared wall and keeps the floor under it', () => {
+    const { world } = build(mk('a', { x0: 0, z0: 0, x1: 8, z1: 6 }), mk('b', { x0: 8, z0: 0, x1: 16, z1: 6 }));
+    for (let y = 0; y < 3; y++) expect(world.get(8, y, 3), `y=${y}`).toBeUndefined();
+    expect(world.get(8, -1, 3)).toBeTruthy();
+    // Corners and the outer walls stay.
+    expect(world.get(8, 1, 0)).toBeTruthy();
+  });
+
+  it('joins houses standing wall to wall, but not ones with a gap', () => {
+    const touching = build(mk('a', { x0: 0, z0: 0, x1: 8, z1: 6 }), mk('b', { x0: 9, z0: 0, x1: 17, z1: 6 })).world;
+    expect(touching.get(8, 1, 3)).toBeUndefined();
+    expect(touching.get(9, 1, 3)).toBeUndefined();
+    const apart = build(mk('a', { x0: 0, z0: 0, x1: 8, z1: 6 }), mk('b', { x0: 10, z0: 0, x1: 18, z1: 6 })).world;
+    expect(apart.get(8, 1, 3)).toBeTruthy();
+    expect(apart.get(10, 1, 3)).toBeTruthy();
+  });
+
+  it('a wall running into a house stops at its walls', () => {
+    const wall = { ...(defaultsFor('wall', pid) as Shape), id: 'w', points: [[-6, 3], [14, 3]], weathering: 0 } as Shape;
+    const { world } = build(mk('a', { x0: 0, z0: 0, x1: 8, z1: 6 }), wall);
+    expect(world.get(4, 1, 3)).toBeUndefined();
+    expect(world.get(-3, 1, 3)).toBeTruthy();
+  });
+
+  it('hides lit windows that were removed by a merge', () => {
+    const a = mk('a', { x0: 0, z0: 0, x1: 8, z1: 6, details: 'cozy' });
+    const alone = build(a).fx.filter((f) => f.kind === 'window').length;
+    const merged = build(a, mk('b', { x0: 8, z0: 0, x1: 16, z1: 6 })).fx.filter((f) => f.kind === 'window').length;
+    expect(merged).toBeLessThan(alone);
+  });
+
+  it('merges a tower into a house', () => {
+    const tower = { ...(defaultsFor('tower', pid) as Shape), id: 't', cx: 8, cz: 3, radius: 3, weathering: 0, details: false } as Shape;
+    const { world } = build(mk('a', { x0: 0, z0: 0, x1: 8, z1: 6 }), tower);
+    // House wall inside the tower, and tower wall inside the house, are both opened.
+    expect(world.get(8, 1, 3)).toBeUndefined();
+    expect(world.get(5, 1, 3)).toBeUndefined();
+  });
+});

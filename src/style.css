@@ -667,6 +667,16 @@ input[type='range'] {
   align-items: baseline;
   margin-bottom: 6px;
 }
+.role-mode {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.chip-order {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.6;
+}
 
 .materials {
   max-height: 260px;

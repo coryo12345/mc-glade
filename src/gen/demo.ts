@@ -12,6 +12,8 @@ export function demoScene(): SceneData {
     mk('garden', cottage, { cx: 15, cz: 18, radius: 3, style: 'farm' }),
     mk('path', cottage, { points: [[-14, 4], [-2, 4], [6, 10], [22, 10]], width: 3, lamps: true }),
     mk('house', cottage, { x0: -4, z0: -6, x1: 6, z1: 2, floors: 2, chimney: true, details: 'lush', weathering: 1 }),
+    // A one-storey wing merged into the cottage: its roof runs into the main roof.
+    mk('house', cottage, { x0: -10, z0: -4, x1: -2, z1: 0, floors: 1, roofAxis: 'x', door: false, details: 'cozy', weathering: 1 }),
     mk('house', 'preset-cherry', { x0: 10, z0: 0, x1: 16, z1: 6, roof: 'hip', floors: 1 }),
     mk('garden', 'preset-cherry', { cx: 19, cz: 4, radius: 2, style: 'flowers' }),
     mk('tower', castle, { cx: -16, cz: -6, radius: 4, height: 16, weathering: 2 }),

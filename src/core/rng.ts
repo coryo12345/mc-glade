@@ -42,3 +42,22 @@ export function valueNoise2(x: number, z: number, scale: number, seed = 0): numb
   const d = rand3(x0 + 1, 0, z0 + 1, seed);
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
+
+/** Smooth 3D value noise in [0,1). */
+export function valueNoise3(x: number, y: number, z: number, scale: number, seed = 0): number {
+  const fx = x / scale;
+  const fy = y / scale;
+  const fz = z / scale;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const z0 = Math.floor(fz);
+  const s = (t: number) => t * t * (3 - 2 * t);
+  const sx = s(fx - x0);
+  const sy = s(fy - y0);
+  const sz = s(fz - z0);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const c = (dx: number, dy: number, dz: number) => rand3(x0 + dx, y0 + dy, z0 + dz, seed);
+  const a = lerp(lerp(c(0, 0, 0), c(1, 0, 0), sx), lerp(c(0, 0, 1), c(1, 0, 1), sx), sz);
+  const b = lerp(lerp(c(0, 1, 0), c(1, 1, 0), sx), lerp(c(0, 1, 1), c(1, 1, 1), sx), sz);
+  return lerp(a, b, sy);
+}

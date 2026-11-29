@@ -128,9 +128,14 @@ export function groundCover(g: GenContext, x: number, y: number, z: number, flow
   else if (r < 0.7) g.soft(x, y, z, mc('short_grass'));
 }
 
+/** Leaves that never decay; other blocks used as foliage (hyphae, wart blocks) pass through. */
+export function leafState(s: string): string {
+  return /_leaves$/.test(blockName(s)) ? withProps(s, { persistent: 'true', waterlogged: 'false' }) : s;
+}
+
 /** Small leafy bush (persistent leaves) of 1–2 blocks. */
 export function bush(g: GenContext, x: number, y: number, z: number, leaves: string): void {
-  const leaf = withProps(leaves, { persistent: 'true', waterlogged: 'false' });
+  const leaf = leafState(leaves);
   if (g.isFree(x, y, z)) g.soft(x, y, z, leaf);
   if (rand3(x, y, z, g.seed + 41) < 0.35 && g.isFree(x, y + 1, z)) g.soft(x, y + 1, z, leaf);
 }

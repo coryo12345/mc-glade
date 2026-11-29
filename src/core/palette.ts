@@ -1,4 +1,4 @@
-import { hashString, rand3 } from './rng';
+import { hashString, rand3, valueNoise3 } from './rng';
 
 export interface WeightedBlock {
   block: string;
@@ -43,10 +43,27 @@ export const ROLE_INFO: Record<RoleKey, { label: string; hint: string }> = {
   leaves: { label: 'Tree leaves', hint: 'Tree canopies and hedges' },
 };
 
+/**
+ * How a role's blocks are mixed:
+ * - `random`: scattered block by block, by weight.
+ * - `patches`: clustered into natural-looking blotches, by weight.
+ * - `gradient`: the list runs from the bottom of the building to the top (weights set how tall
+ *   each band is), with a dithered transition between bands.
+ */
+export type RoleMode = 'random' | 'patches' | 'gradient';
+
+export const ROLE_MODES: { id: RoleMode; label: string; hint: string }[] = [
+  { id: 'random', label: 'Random', hint: 'Scatter blocks individually by weight' },
+  { id: 'patches', label: 'Patches', hint: 'Cluster blocks into natural patches by weight' },
+  { id: 'gradient', label: 'Gradient', hint: 'First block at the bottom, last at the top; weights set band heights' },
+];
+
 export interface Palette {
   id: string;
   name: string;
   roles: Record<RoleKey, WeightedBlock[]>;
+  /** Mixing mode per role (missing → random). */
+  modes?: Partial<Record<RoleKey, RoleMode>>;
 }
 
 const w = (...items: (string | [string, number])[]): WeightedBlock[] =>
@@ -94,6 +111,7 @@ export const PRESET_PALETTES: Palette[] = [
       log: w('spruce_log'),
       leaves: w('spruce_leaves'),
     },
+    modes: { wall: 'patches', path: 'patches' },
   },
   {
     id: 'preset-desert',
@@ -178,6 +196,7 @@ export const PRESET_PALETTES: Palette[] = [
       log: w('dark_oak_log'),
       leaves: w('dark_oak_leaves'),
     },
+    modes: { wall: 'patches' },
   },
   {
     id: 'preset-brick-harbor',
@@ -200,24 +219,261 @@ export const PRESET_PALETTES: Palette[] = [
       leaves: w('birch_leaves'),
     },
   },
+  {
+    id: 'preset-mediterranean',
+    name: 'Mediterranean Villa',
+    roles: {
+      foundation: w('smooth_sandstone', 'cut_sandstone'),
+      wall: w(['white_concrete', 4], 'smooth_quartz', 'calcite'),
+      accent: w('stripped_oak_log'),
+      trim: w('smooth_quartz'),
+      window: w('glass_pane'),
+      floor: w('smooth_sandstone'),
+      roofStairs: w(['smooth_red_sandstone_stairs', 3], 'red_sandstone_stairs'),
+      roofSlab: w('smooth_red_sandstone_slab'),
+      roofBlock: w('smooth_red_sandstone'),
+      path: w(['smooth_stone', 2], 'polished_diorite', 'sandstone'),
+      fence: w('birch_fence'),
+      door: w('birch_door'),
+      light: w('lantern'),
+      log: w('acacia_log'),
+      leaves: w(['azalea_leaves', 2], 'flowering_azalea_leaves'),
+    },
+    modes: { wall: 'patches', roofStairs: 'patches' },
+  },
+  {
+    id: 'preset-mesa',
+    name: 'Mesa Adobe',
+    roles: {
+      foundation: w('red_sandstone', 'cut_red_sandstone'),
+      wall: w(['brown_terracotta', 2], ['orange_terracotta', 2], ['terracotta', 2], ['yellow_terracotta', 1], ['white_terracotta', 1]),
+      accent: w('stripped_acacia_log'),
+      trim: w('cut_red_sandstone'),
+      window: w('glass_pane'),
+      floor: w('acacia_planks'),
+      roofStairs: w('acacia_stairs'),
+      roofSlab: w('acacia_slab'),
+      roofBlock: w('acacia_planks'),
+      path: w(['red_sand', 2], 'coarse_dirt', 'packed_mud'),
+      fence: w('acacia_fence'),
+      door: w('acacia_door'),
+      light: w('lantern'),
+      log: w('acacia_log'),
+      leaves: w('acacia_leaves'),
+    },
+    modes: { wall: 'gradient' },
+  },
+  {
+    id: 'preset-overgrown',
+    name: 'Overgrown Keep',
+    roles: {
+      foundation: w(['mossy_cobblestone', 2], 'cobblestone', 'moss_block'),
+      wall: w(['mossy_cobblestone', 2], ['mossy_stone_bricks', 3], ['stone_bricks', 4], ['cracked_stone_bricks', 1]),
+      accent: w('stripped_spruce_log'),
+      trim: w('mossy_stone_bricks'),
+      window: w('iron_bars'),
+      floor: w('spruce_planks'),
+      roofStairs: w(['mossy_stone_brick_stairs', 2], 'stone_brick_stairs', 'mossy_cobblestone_stairs'),
+      roofSlab: w('mossy_stone_brick_slab'),
+      roofBlock: w('mossy_stone_bricks'),
+      path: w(['moss_block', 2], 'mossy_cobblestone', 'coarse_dirt', 'gravel'),
+      fence: w(['mossy_stone_brick_wall', 2], 'mossy_cobblestone_wall'),
+      door: w('spruce_door'),
+      light: w('lantern'),
+      log: w('dark_oak_log'),
+      leaves: w(['oak_leaves', 2], 'azalea_leaves'),
+    },
+    modes: { wall: 'gradient', foundation: 'patches', roofStairs: 'patches', path: 'patches' },
+  },
+  {
+    id: 'preset-copper',
+    name: 'Copper Workshop',
+    roles: {
+      foundation: w('tuff_bricks', 'polished_tuff'),
+      wall: w(['bricks', 5], 'mud_bricks'),
+      accent: w('stripped_dark_oak_log'),
+      trim: w('polished_tuff'),
+      window: w('glass_pane'),
+      floor: w('dark_oak_planks'),
+      roofStairs: w(['waxed_oxidized_cut_copper_stairs', 2], ['waxed_weathered_cut_copper_stairs', 2], 'waxed_exposed_cut_copper_stairs'),
+      roofSlab: w('waxed_exposed_cut_copper_slab'),
+      roofBlock: w('waxed_weathered_cut_copper'),
+      path: w(['polished_tuff', 2], 'tuff', 'gravel'),
+      fence: w('tuff_brick_wall'),
+      door: w('waxed_copper_door'),
+      light: w('lantern'),
+      log: w('dark_oak_log'),
+      leaves: w('dark_oak_leaves'),
+    },
+    modes: { roofStairs: 'gradient', wall: 'patches' },
+  },
+  {
+    id: 'preset-mangrove',
+    name: 'Mangrove Stilt',
+    roles: {
+      foundation: w(['mud_bricks', 2], 'packed_mud'),
+      wall: w(['mangrove_planks', 3], 'stripped_mangrove_wood'),
+      accent: w('mangrove_log'),
+      trim: w('stripped_mangrove_wood'),
+      window: w('glass_pane'),
+      floor: w('mangrove_planks'),
+      roofStairs: w(['mud_brick_stairs', 1], ['mangrove_stairs', 2]),
+      roofSlab: w('mangrove_slab'),
+      roofBlock: w('mangrove_planks'),
+      path: w(['mud', 1], ['packed_mud', 2], 'muddy_mangrove_roots'),
+      fence: w('mangrove_fence'),
+      door: w('mangrove_door'),
+      light: w('lantern'),
+      log: w('mangrove_log'),
+      leaves: w('mangrove_leaves'),
+    },
+    modes: { roofStairs: 'gradient', path: 'patches' },
+  },
+  {
+    id: 'preset-pale',
+    name: 'Pale Manor',
+    roles: {
+      foundation: w(['cobbled_deepslate', 2], 'deepslate_bricks'),
+      wall: w(['pale_oak_planks', 4], 'stripped_pale_oak_wood'),
+      accent: w('pale_oak_log'),
+      trim: w('resin_bricks'),
+      window: w('glass_pane'),
+      floor: w('dark_oak_planks'),
+      roofStairs: w(['deepslate_tile_stairs', 3], 'cobbled_deepslate_stairs'),
+      roofSlab: w('deepslate_tile_slab'),
+      roofBlock: w('deepslate_tiles'),
+      path: w(['gravel', 2], 'pale_moss_block', 'coarse_dirt'),
+      fence: w('pale_oak_fence'),
+      door: w('pale_oak_door'),
+      light: w('lantern'),
+      log: w('pale_oak_log'),
+      leaves: w('pale_oak_leaves'),
+    },
+    modes: { wall: 'patches', path: 'patches' },
+  },
+  {
+    id: 'preset-bamboo',
+    name: 'Bamboo Hut',
+    roles: {
+      foundation: w(['mud_bricks', 2], 'packed_mud'),
+      wall: w(['bamboo_planks', 3], 'stripped_bamboo_block'),
+      accent: w('bamboo_block'),
+      trim: w('bamboo_mosaic'),
+      window: w('glass_pane'),
+      floor: w('bamboo_mosaic'),
+      roofStairs: w(['bamboo_mosaic_stairs', 2], 'bamboo_stairs'),
+      roofSlab: w('bamboo_mosaic_slab'),
+      roofBlock: w('bamboo_mosaic'),
+      path: w(['rooted_dirt', 2], 'coarse_dirt', 'moss_block'),
+      fence: w('bamboo_fence'),
+      door: w('bamboo_door'),
+      light: w('lantern'),
+      log: w('jungle_log'),
+      leaves: w('jungle_leaves'),
+    },
+    modes: { path: 'patches' },
+  },
+  {
+    id: 'preset-nether',
+    name: 'Nether Bastion',
+    roles: {
+      foundation: w(['polished_blackstone_bricks', 2], 'blackstone', 'gilded_blackstone'),
+      wall: w(['polished_blackstone_bricks', 2], ['nether_bricks', 3], ['red_nether_bricks', 2]),
+      accent: w('crimson_stem'),
+      trim: w('polished_blackstone'),
+      window: w('iron_bars'),
+      floor: w('crimson_planks'),
+      roofStairs: w(['red_nether_brick_stairs', 2], 'nether_brick_stairs'),
+      roofSlab: w('red_nether_brick_slab'),
+      roofBlock: w('red_nether_bricks'),
+      path: w(['blackstone', 2], 'soul_soil', 'netherrack'),
+      fence: w('nether_brick_fence'),
+      door: w('crimson_door'),
+      light: w(['lantern', 2], 'soul_lantern'),
+      log: w('crimson_stem'),
+      leaves: w('crimson_hyphae'),
+    },
+    modes: { wall: 'gradient', path: 'patches' },
+  },
+  {
+    id: 'preset-end',
+    name: 'End City',
+    roles: {
+      foundation: w('end_stone_bricks'),
+      wall: w(['purpur_block', 4], 'purpur_pillar'),
+      accent: w('purpur_pillar'),
+      trim: w('end_stone_bricks'),
+      window: w('magenta_stained_glass_pane'),
+      floor: w('purpur_block'),
+      roofStairs: w('purpur_stairs'),
+      roofSlab: w('purpur_slab'),
+      roofBlock: w('purpur_block'),
+      path: w(['end_stone', 2], 'end_stone_bricks'),
+      fence: w('end_stone_brick_wall'),
+      door: w('birch_door'),
+      light: w('lantern'),
+      log: w('stripped_birch_log'),
+      leaves: w('flowering_azalea_leaves'),
+    },
+  },
+  {
+    id: 'preset-atlantis',
+    name: 'Prismarine Atlantis',
+    roles: {
+      foundation: w('dark_prismarine'),
+      wall: w(['prismarine', 2], ['prismarine_bricks', 3]),
+      accent: w('dark_prismarine'),
+      trim: w('prismarine_bricks'),
+      window: w('light_blue_stained_glass_pane'),
+      floor: w('dark_prismarine'),
+      roofStairs: w(['dark_prismarine_stairs', 1], ['prismarine_brick_stairs', 2]),
+      roofSlab: w('prismarine_brick_slab'),
+      roofBlock: w('prismarine_bricks'),
+      path: w(['sand', 2], 'gravel', 'prismarine'),
+      fence: w('prismarine_wall'),
+      door: w('warped_door'),
+      light: w('sea_lantern'),
+      log: w('stripped_warped_stem'),
+      leaves: w('azalea_leaves'),
+    },
+    modes: { wall: 'gradient', roofStairs: 'gradient' },
+  },
 ];
 
 export const DEFAULT_PALETTE_ID = PRESET_PALETTES[0].id;
 
-/** Weighted, position-stable pick from a role list. */
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 0.999999 ? 0.999999 : v);
+
+/**
+ * Weighted, position-stable pick from a role list. `t` is the relative height (0 = bottom of
+ * the building, 1 = top) used by the gradient mode; without it, gradients fall back to patches.
+ */
 export function pickBlock(
   list: WeightedBlock[] | undefined,
   x: number,
   y: number,
   z: number,
   salt = 0,
+  mode: RoleMode = 'random',
+  t?: number,
 ): string | undefined {
   if (!list || list.length === 0) return undefined;
   if (list.length === 1) return list[0].block;
   let total = 0;
   for (const it of list) total += Math.max(0, it.weight);
   if (total <= 0) return list[0].block;
-  let r = rand3(x, y, z, salt) * total;
+  let u: number;
+  if (mode === 'gradient' && t !== undefined) {
+    // Dither the band edges: fine per-block jitter plus a broad wobble so the bands are not flat.
+    const n = rand3(x, y, z, salt) - 0.5;
+    const wob = valueNoise3(x, y, z, 4, salt ^ 0x51ed) - 0.5;
+    u = clamp01(t + n * 0.22 + wob * 0.22);
+  } else if (mode === 'patches' || mode === 'gradient') {
+    // Value noise piles up around 0.5; stretch it so the weights still roughly hold.
+    const n = valueNoise3(x, y, z, 3.2, salt) * 0.65 + valueNoise3(x, y, z, 1.3, salt ^ 0x9e37) * 0.35;
+    u = clamp01((n - 0.5) * 2.3 + 0.5 + (rand3(x, y, z, salt) - 0.5) * 0.12);
+  } else u = rand3(x, y, z, salt);
+  let r = u * total;
   for (const it of list) {
     r -= Math.max(0, it.weight);
     if (r < 0) return it.block;
@@ -230,8 +486,8 @@ export class RolePicker {
     readonly palette: Palette,
     readonly seed = 0,
   ) {}
-  pick(role: RoleKey, x: number, y: number, z: number, fallback: string): string {
-    return pickBlock(this.palette.roles[role], x, y, z, this.seed ^ hashString(role)) ?? fallback;
+  pick(role: RoleKey, x: number, y: number, z: number, fallback: string, t?: number): string {
+    return pickBlock(this.palette.roles[role], x, y, z, this.seed ^ hashString(role), this.palette.modes?.[role] ?? 'random', t) ?? fallback;
   }
 }
 
@@ -251,5 +507,11 @@ export function normalizePalette(p: Partial<Palette> & { id: string; name: strin
         })
       : clonePalette(PRESET_PALETTES[0]).roles[r];
   }
-  return { id: p.id, name: p.name, roles };
+  const modes: Partial<Record<RoleKey, RoleMode>> = {};
+  const rawModes = (p.modes ?? {}) as Record<string, unknown>;
+  for (const r of ROLES) {
+    const m = rawModes[r];
+    if (m === 'patches' || m === 'gradient') modes[r] = m;
+  }
+  return { id: p.id, name: p.name, roles, modes };
 }

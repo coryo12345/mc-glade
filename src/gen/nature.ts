@@ -1,17 +1,17 @@
 import { withProps } from '../core/blockstate';
 import { hash3, rand3, valueNoise2 } from '../core/rng';
 import type { GenContext } from './context';
-import { applyWeathering, groundCover, standing } from './decor';
+import { applyWeathering, groundCover, leafState, standing } from './decor';
 import { polylineCells } from './lines';
 import { clamp, type PathShape, type Pt, type TreeShape, type WallShape } from './shapes';
 
-const leafState = (s: string) => withProps(s, { persistent: 'true', waterlogged: 'false' });
 
 export function genWall(s: WallShape, g: GenContext): void {
   if (s.points.length === 0) return;
   const t = clamp(s.thickness, 1, 6);
   const h = clamp(s.height, 1, 64);
   const by = s.baseY;
+  g.span = [by, by + h];
   const cells = polylineCells(s.points, t);
   const isEdge = (x: number, z: number) =>
     !cells.has(`${x + 1},${z}`) || !cells.has(`${x - 1},${z}`) || !cells.has(`${x},${z + 1}`) || !cells.has(`${x},${z - 1}`);

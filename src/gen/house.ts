@@ -1,5 +1,6 @@
 import { type Dir, DIR_VEC, OPPOSITE, withProps } from '../core/blockstate';
 import { hash3, rand3 } from '../core/rng';
+import { packKey } from '../core/voxels';
 import type { GenContext } from './context';
 import { applyWeathering, bush, flowerAt, groundCover, hanging, POTTED, standing, trapdoorFor } from './decor';
 import { clamp, type HouseShape } from './shapes';
@@ -60,6 +61,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
   const D = z1 - z0 + 1;
   const onPerim = (x: number, z: number) => x === x0 || x === x1 || z === z0 || z === z1;
   const isCorner = (x: number, z: number) => (x === x0 || x === x1) && (z === z0 || z === z1);
+  g.span = [by - 1, yTop];
 
   // Ground slab and interior floors / ceilings.
   for (let x = x0; x <= x1; x++) {
@@ -114,7 +116,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
         // Most windows are lit at night (the house has interior lamps unless it is plain).
         if (s.details !== 'plain' && hash3(i, f, side.cells.length, s.seed) % 5 !== 0) {
           const v = DIR_VEC[side.dir];
-          for (let yy = lo; yy <= hi; yy++) g.out.fx.push({ kind: 'window', x: x + 0.5 - v[0] * 0.65, y: by + yy + 0.5, z: z + 0.5 - v[2] * 0.65 });
+          for (let yy = lo; yy <= hi; yy++) g.out.fx.push({ kind: 'window', x: x + 0.5 - v[0] * 0.65, y: by + yy + 0.5, z: z + 0.5 - v[2] * 0.65, at: packKey(x, by + yy, z) });
         }
       }
     }
@@ -138,6 +140,14 @@ export function genHouse(s: HouseShape, g: GenContext): void {
   // ---- Roof ---------------------------------------------------------------------------------
   const o = clamp(s.overhang, 0, 4);
   const yAt = (i: number) => yTop + 1 + i - o;
+  // Gradients on the roof run from the eaves to the ridge.
+  const ridgeRows = (len: number) => Math.floor((len - 1 + 2 * o) / 2);
+  const gableAxis = s.roofAxis === 'auto' ? (W >= D ? 'x' : 'z') : s.roofAxis;
+  const rows = s.roof === 'gable' ? ridgeRows(gableAxis === 'x' ? D : W) : ridgeRows(Math.min(W, D));
+  g.span = [yAt(0), Math.max(yAt(0) + 1, yAt(rows))];
+  // Everything the roof (and chimney) writes stays part of the shell, not the interior.
+  const roofCells = new Set<number>();
+  g.trace = roofCells;
   const stair = (x: number, y: number, z: number, facing: Dir) =>
     withProps(g.role('roofStairs', x, y, z, F.stairs), { facing, half: 'bottom', waterlogged: 'false' });
   const slab = (x: number, y: number, z: number) =>
@@ -145,7 +155,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
   let roofPeak = yTop;
 
   if (s.roof === 'gable') {
-    const axis = s.roofAxis === 'auto' ? (W >= D ? 'x' : 'z') : s.roofAxis;
+    const axis = gableAxis;
     const P = (u: number, v: number): [number, number] => (axis === 'x' ? [u, v] : [v, u]);
     const [u0, u1, v0, v1] = axis === 'x' ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
     const lowFacing: Dir = axis === 'x' ? 'south' : 'east';
@@ -177,8 +187,10 @@ export function genHouse(s: HouseShape, g: GenContext): void {
         const top = yAt(i) - 1;
         for (let y = yTop + 1; y <= top; y++) {
           const [x, z] = P(u, v);
+          g.span = [by - 1, top];
           g.set(x, y, z, g.role('wall', x, y, z, F.wall));
         }
+        g.span = [yAt(0), Math.max(yAt(0) + 1, yAt(rows))];
       }
       // Attic window(s) in the middle of the gable.
       const vm = [Math.floor((v0 + v1) / 2), Math.ceil((v0 + v1) / 2)];
@@ -234,8 +246,29 @@ export function genHouse(s: HouseShape, g: GenContext): void {
     const cx = x1 - 1;
     const cz = z0 + 1;
     for (let y = by; y <= roofPeak + 2; y++) g.set(cx, y, cz, g.role('foundation', cx, y, cz, F.foundation));
-    g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5 });
+    g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5, at: packKey(cx, roofPeak + 2, cz) });
   }
+  g.trace = null;
+  g.span = [by - 1, yTop];
+
+  // Interior volume: everything strictly inside the walls, from the ground floor up to the
+  // underside of the roof.
+  const surface = (x: number, z: number): number => {
+    if (s.roof === 'gable') {
+      const v = gableAxis === 'x' ? z : x;
+      const [va, vb] = gableAxis === 'x' ? [z0, z1] : [x0, x1];
+      return yAt(Math.min(v - (va - o), vb + o - v));
+    }
+    if (s.roof === 'hip') return yAt(Math.min(x - (x0 - o), x1 + o - x, z - (z0 - o), z1 + o - z));
+    return yTop + 1;
+  };
+  for (let x = x0 + 1; x < x1; x++) {
+    for (let z = z0 + 1; z < z1; z++) {
+      const top = Math.max(yTop + 1, surface(x, z));
+      for (let y = by - 1; y < top; y++) if (!roofCells.has(packKey(x, y, z)) || y <= yTop) g.inside(x, y, z);
+    }
+  }
+  if (s.chimney) for (let y = by; y <= roofPeak + 2; y++) g.out.interior.delete(packKey(x1 - 1, y, z0 + 1));
 
   const level = s.details === 'lush' ? 2 : s.details === 'plain' ? 0 : 1;
   if (level > 0) {

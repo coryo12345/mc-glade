@@ -1,6 +1,6 @@
 import type { App } from '../app';
 import { blockName, isDoor, parseState } from '../core/blockstate';
-import { clonePalette, normalizePalette, PRESET_PALETTES, ROLE_INFO, ROLES, type RoleKey } from '../core/palette';
+import { clonePalette, normalizePalette, PRESET_PALETTES, ROLE_INFO, ROLE_MODES, ROLES, type RoleKey, type RoleMode } from '../core/palette';
 import { newId } from '../gen/shapes';
 import { fetchInstallInfo, type InstallInfo, loadFromFiles, loadFromInstall } from '../mc/loader';
 import { downloadBlob, pickFiles } from '../storage';
@@ -143,6 +143,7 @@ export function paletteDialog(app: App, focusId?: string): void {
         clear(chips);
         p.roles[role].forEach((entry, i) => {
           const missing = app.bakery.hasAssets && !app.bakery.has(entry.block);
+          const ordered = p.modes?.[role] === 'gradient';
           const weight = h('input', {
             type: 'number',
             min: 0,
@@ -157,8 +158,21 @@ export function paletteDialog(app: App, focusId?: string): void {
               'span',
               { class: `chip${missing ? ' missing' : ''}`, title: missing ? `${entry.block} does not exist in the loaded Minecraft version` : entry.block },
               h('img', { src: blockIcon(app.bakery, entry.block), alt: '' }),
+              ordered ? h('span', { class: 'chip-order', title: 'Position in the gradient (1 = bottom)' }, String(i + 1)) : null,
               h('span', { class: 'chip-label' }, prettyName(entry.block)),
               weight,
+              ordered && i > 0
+                ? h('button', {
+                    class: 'chip-x',
+                    title: 'Move down the gradient (toward the bottom)',
+                    onclick: () => {
+                      const list = p.roles[role];
+                      [list[i - 1], list[i]] = [list[i], list[i - 1]];
+                      save();
+                      renderChips();
+                    },
+                  }, '‹')
+                : null,
               h('button', { class: 'chip-x', title: 'Remove', onclick: () => (p.roles[role].splice(i, 1), save(), renderChips()) }, '×'),
             ),
           );
@@ -188,7 +202,31 @@ export function paletteDialog(app: App, focusId?: string): void {
         );
       };
       renderChips();
-      editor.appendChild(h('div', { class: 'role' }, h('div', { class: 'role-head' }, h('b', null, ROLE_INFO[role].label), h('span', { class: 'muted small' }, ROLE_INFO[role].hint)), chips, pickerHost));
+      const mode = h(
+        'select',
+        {
+          class: 'role-mode',
+          title: 'How the blocks are mixed',
+          onchange: () => {
+            p.modes ??= {};
+            const m = mode.value as RoleMode;
+            if (m === 'random') delete p.modes[role];
+            else p.modes[role] = m;
+            save();
+            renderChips();
+          },
+        },
+        ROLE_MODES.map((m) => h('option', { value: m.id, title: m.hint, selected: (p.modes?.[role] ?? 'random') === m.id }, m.label)),
+      );
+      editor.appendChild(
+        h(
+          'div',
+          { class: 'role' },
+          h('div', { class: 'role-head' }, h('b', null, ROLE_INFO[role].label), h('span', { class: 'muted small' }, ROLE_INFO[role].hint), mode),
+          chips,
+          pickerHost,
+        ),
+      );
     }
   };
   let listTimer = 0;

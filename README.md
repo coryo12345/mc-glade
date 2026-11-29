@@ -62,8 +62,23 @@ Every decoration is a real block that exports with the build. Chimney smoke, fir
 glow are visual only.
 
 Shapes stay **parametric**. Select one at any time to change its parameters or palette, or to reroll
-its random variation. Shapes later in the scene list win where they overlap; use the ↑/↓ buttons to
-reorder them. Manual block edits are layered on top of shapes.
+its random variation. Manual block edits are layered on top of shapes.
+
+### Merging buildings
+
+Houses and towers that overlap or touch **merge into one building**. Each building knows its
+interior volume (its rooms plus the attic space under the roof), and anything another shape puts
+inside that volume is left out. As a result:
+
+- walls running through another building's rooms disappear, so the rooms join up;
+- roofs intersect properly: a cross wing's roof runs into the main roof and forms valleys instead of
+  poking through it, and a tower rises out of a roof;
+- buildings sharing a wall line, or standing wall to wall, lose the wall between them, with the floor
+  patched where floors meet on both sides;
+- garden walls, paths and plants that run into a building stop at its walls.
+
+Where the interiors themselves overlap (for example, floors at different heights), shapes later in
+the scene list win. Use the ↑/↓ buttons to reorder them.
 
 ### Time of day and weather
 
@@ -84,10 +99,23 @@ blocks**. For example, walls could be `stone_bricks ×5, cracked_stone_bricks ×
 The weighted mix is deterministic per block position, so a build looks the same every time it
 regenerates.
 
+Each role also has a **mix mode** that controls shading:
+
+- **Random** scatters the blocks one by one, by weight.
+- **Patches** clusters them into natural-looking blotches (moss creeping over stone, weathered planks).
+- **Gradient** runs the list from the bottom of the building to the top, with dithered transitions.
+  Weights set how tall each band is, and the ‹ button reorders the list. Walls blend from foundation
+  to eaves, and roofs from the eaves to the ridge.
+
+
 Open **Palettes** to edit them. You can add any block from your Minecraft version (searchable, with
-icons), set weights, duplicate presets, and import/export palettes as JSON. Seven presets are included
-(Oak Cottage, Stone Castle, Desert Sandstone, Cherry Blossom, Nordic Sod, Deepslate Gothic, Brick
-Harbor). Edits update the 3D view live. Blocks that don't exist in the loaded version are outlined red.
+icons), set weights and mix modes, duplicate presets, and import/export palettes as JSON. Seventeen
+presets are included: Oak Cottage, Stone Castle, Desert Sandstone, Cherry Blossom, Nordic Sod, Deepslate
+Gothic, Brick Harbor, Mediterranean Villa, Mesa Adobe (banded terracotta), Overgrown Keep (moss fading
+up the walls), Copper Workshop (patina gradient roof), Mangrove Stilt, Pale Manor, Bamboo Hut, Nether
+Bastion, End City and Prismarine Atlantis. Presets added in an update show up in your palette list
+automatically. Edits update the 3D view live. Blocks that don't exist in the loaded version are
+outlined red.
 
 ## Export
 
@@ -118,8 +146,8 @@ server/        tiny local HTTP API that serves jars/resource packs from the Mine
 ```
 
 - The scene is a list of **shapes** (pure data) plus manual **edits**. Any change regenerates
-  only the shapes whose parameters or palette changed (cached by content), composes the voxel world,
-  and runs Minecraft's neighbour rules. Only the 16³ chunks that changed get re-meshed.
+  only the shapes whose parameters or palette changed (cached by content), composes the voxel world
+  (merging buildings by their interior volumes), and runs Minecraft's neighbour rules. Only the 16³ chunks that changed get re-meshed.
 - Block rendering follows Minecraft's own pipeline: blockstate → variants/multipart → model parents →
   elements → quads, using the textures from the jar in a padded, mip-mapped atlas. Blocks drawn by
   entity renderers (chests, signs, beds) are shown as a simple box using their particle texture.
