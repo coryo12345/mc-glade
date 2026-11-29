@@ -6,6 +6,7 @@ import { polylineCells } from '../src/gen/lines';
 import { SceneBuilder, emptyScene, type SceneData } from '../src/gen/scene';
 import { defaultsFor, getHandles, moveHandle, type HouseShape, type Shape } from '../src/gen/shapes';
 import { ringCells } from '../src/gen/tower';
+import { packKey } from '../src/core/voxels';
 
 const palettes = new Map(PRESET_PALETTES.map((p) => [p.id, p]));
 const pid = PRESET_PALETTES[0].id;
@@ -153,5 +154,17 @@ describe('other shapes', () => {
     const { world } = new SceneBuilder().build(scene, palettes);
     expect(world.get(0, 1, 0)).toBeUndefined();
     expect(world.get(50, 0, 50)).toBe('minecraft:gold_block');
+  });
+});
+
+describe('manual edits over shapes', () => {
+  it('reports positions where an edit covers a shape block', () => {
+    const house = { ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 6, z1: 6 };
+    const scene: SceneData = { ...emptyScene(), shapes: [house], edits: { '0,1,0': 'minecraft:gold_block', '20,0,20': 'minecraft:stone' } };
+    const res = new SceneBuilder().build(scene, palettes);
+    expect(res.world.get(0, 1, 0)).toBe('minecraft:gold_block');
+    expect(res.shadowed.has(packKey(0, 1, 0))).toBe(true);
+    expect(res.shadowed.has(packKey(20, 0, 20))).toBe(false);
+    expect(res.owner.has(packKey(0, 1, 0))).toBe(false);
   });
 });

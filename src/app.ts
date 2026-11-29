@@ -1,5 +1,5 @@
 import { blockName, isDoor, isSlab, isStairs, OPPOSITE, type Dir, withProps } from './core/blockstate';
-import { type Palette, PRESET_PALETTES } from './core/palette';
+import { normalizePalette, type Palette, PRESET_PALETTES } from './core/palette';
 import { type Bounds, packKey, unpackKey, VoxelWorld } from './core/voxels';
 import { DEFAULT_DATA_VERSION, exportLitematic, exportSponge } from './export/litematic';
 import { SceneBuilder, type SceneData } from './gen/scene';
@@ -17,6 +17,8 @@ import {
 import type { BlockBakery } from './mc/assets';
 import type { View } from './render/view';
 import { loadPalettes, loadScene, loadSettings, type ProjectFile, saveScene, savePalettes, saveSettings, type Settings } from './storage';
+
+const SHAPE_KINDS: ShapeKind[] = ['house', 'tower', 'wall', 'path', 'tree'];
 
 export type ToolId = 'select' | 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'block' | 'erase';
 
@@ -54,6 +56,8 @@ export class App {
   templates: Record<ShapeKind, Shape>;
   world = new VoxelWorld();
   owner = new Map<number, string>();
+  /** Positions where a manual edit covers a shape-generated block. */
+  private shadowed = new Set<number>();
   status = '';
   statusProgress: number | null = null;
 
@@ -77,7 +81,7 @@ export class App {
     this.scene = loadScene();
     this.activePaletteId = this.palettes[0]?.id ?? PRESET_PALETTES[0].id;
     this.templates = Object.fromEntries(
-      (['house', 'tower', 'wall', 'path', 'tree'] as ShapeKind[]).map((k) => [k, defaultsFor(k, this.activePaletteId)]),
+      SHAPE_KINDS.map((k) => [k, defaultsFor(k, this.activePaletteId)]),
     ) as Record<ShapeKind, Shape>;
     this.builder = new SceneBuilder((s) => this.isSolid(s));
     this.committed = JSON.stringify(this.scene);
@@ -150,6 +154,7 @@ export class App {
     const res = this.builder.build(this.scene, this.paletteMap);
     this.world = res.world;
     this.owner = res.owner;
+    this.shadowed = res.shadowed;
     this.view.setWorld(res.world);
     this.emit('scene');
   }
@@ -190,6 +195,8 @@ export class App {
   }
 
   private restore(json: string): void {
+    this.drag = null;
+    this.drawingId = null;
     this.scene = JSON.parse(json);
     this.committed = json;
     if (this.selectedId && !this.shape(this.selectedId)) this.select(null);
@@ -211,13 +218,25 @@ export class App {
   }
 
   loadProject(p: ProjectFile): void {
-    for (const pal of p.palettes ?? []) {
+    if (!p.scene || !Array.isArray(p.scene.shapes)) throw new Error('The project has no scene');
+    this.finishDrawing();
+    for (const raw of Array.isArray(p.palettes) ? p.palettes : []) {
+      if (!raw || typeof raw.id !== 'string') continue;
+      const pal = normalizePalette({ ...raw, name: typeof raw.name === 'string' ? raw.name : raw.id });
       const existing = this.palettes.findIndex((x) => x.id === pal.id);
       if (existing === -1) this.palettes.push(pal);
       else this.palettes[existing] = pal;
     }
     this.savePalettes();
-    this.scene = p.scene;
+    this.scene = {
+      version: 1,
+      name: typeof p.scene.name === 'string' ? p.scene.name : 'Untitled',
+      shapes: p.scene.shapes
+        .filter((s) => s && SHAPE_KINDS.includes(s.kind))
+        // Fill in parameters missing from older or hand-edited files.
+        .map((s) => ({ ...defaultsFor(s.kind, s.paletteId ?? this.activePaletteId), ...s }) as Shape),
+      edits: p.scene.edits && typeof p.scene.edits === 'object' ? p.scene.edits : {},
+    };
     this.select(null);
     this.commit();
     this.rebuild();
@@ -250,14 +269,18 @@ export class App {
     this.emit('tool');
   }
 
-  /** Apply a parameter change to the selected shape (or the template for new shapes). */
-  updateShapeParam(target: Shape, key: string, value: unknown): void {
+  /**
+   * Apply a parameter change to the selected shape (or the template for new shapes). Pass
+   * `final = false` for intermediate values (slider drags) so they don't each become an undo step.
+   */
+  updateShapeParam(target: Shape, key: string, value: unknown, final = true): void {
     (target as unknown as Record<string, unknown>)[key] = value;
-    if (this.shape(target.id)) this.commit();
+    if (final && this.shape(target.id)) this.commit();
     this.invalidate();
   }
 
   deleteShape(id: string): void {
+    if (this.drawingId === id) this.drawingId = null;
     this.scene.shapes = this.scene.shapes.filter((s) => s.id !== id);
     if (this.selectedId === id) this.select(null);
     this.commit();
@@ -347,6 +370,10 @@ export class App {
     c.addEventListener('pointerup', (e) => {
       if (e.button !== 0) return;
       this.pointerUp();
+    });
+    c.addEventListener('pointercancel', () => this.pointerUp());
+    c.addEventListener('pointerleave', () => {
+      if (!this.drag) this.lastPointer = null;
     });
     c.addEventListener('dblclick', () => {
       if (this.drawingId) this.finishDrawing();
@@ -550,17 +577,23 @@ export class App {
 
   private eraseAt(x: number, y: number, z: number, ground: boolean): void {
     if (ground) return;
-    const key = `${x},${y},${z}`;
-    if (this.scene.edits[key] === 'minecraft:air' || !this.world.get(x, y, z)) return;
-    // Erasing a manually placed block just drops the edit when nothing is underneath it.
-    if (this.scene.edits[key] && !this.owner.has(packKey(x, y, z))) delete this.scene.edits[key];
-    else this.scene.edits[key] = 'minecraft:air';
     const st = this.world.get(x, y, z);
-    if (st && isDoor(st)) {
+    if (!st) return;
+    this.eraseCell(x, y, z);
+    if (isDoor(st)) {
       const other = st.includes('half=upper') ? y - 1 : y + 1;
-      if (this.world.get(x, other, z)) this.scene.edits[`${x},${other},${z}`] = 'minecraft:air';
+      const os = this.world.get(x, other, z);
+      if (os && isDoor(os)) this.eraseCell(x, other, z);
     }
     this.rebuild();
+  }
+
+  private eraseCell(x: number, y: number, z: number): void {
+    const key = `${x},${y},${z}`;
+    // A manual block with no shape block underneath: just drop the edit. Otherwise record air
+    // so the shape's block stays hidden.
+    if (this.scene.edits[key] && !this.shadowed.has(packKey(x, y, z))) delete this.scene.edits[key];
+    else this.scene.edits[key] = 'minecraft:air';
   }
 
   private placeAt(hit: { x: number; y: number; z: number; normal: [number, number, number]; point: { y: number }; ground: boolean }): void {

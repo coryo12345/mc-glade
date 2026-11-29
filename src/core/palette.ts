@@ -245,7 +245,10 @@ export function normalizePalette(p: Partial<Palette> & { id: string; name: strin
   for (const r of ROLES) {
     const list = (p.roles as Record<string, WeightedBlock[]> | undefined)?.[r];
     roles[r] = Array.isArray(list)
-      ? list.filter((b) => b && typeof b.block === 'string').map((b) => ({ block: b.block, weight: Number(b.weight) || 1 }))
+      ? list.filter((b) => b && typeof b.block === 'string').map((b) => {
+          const wt = Number(b.weight);
+          return { block: b.block, weight: Number.isFinite(wt) && wt >= 0 ? wt : 1 };
+        })
       : clonePalette(PRESET_PALETTES[0]).roles[r];
   }
   return { id: p.id, name: p.name, roles };

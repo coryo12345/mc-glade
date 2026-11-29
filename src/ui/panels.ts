@@ -202,7 +202,7 @@ function sideBar(app: App): HTMLElement {
 }
 
 function shapeParams(app: App, target: Shape): HTMLElement {
-  return paramEditor(PARAMS[target.kind], target as unknown as Record<string, unknown>, (k, v) => app.updateShapeParam(target, k, v));
+  return paramEditor(PARAMS[target.kind], target as unknown as Record<string, unknown>, (k, v, final) => app.updateShapeParam(target, k, v, final));
 }
 
 function statusBar(app: App): HTMLElement {

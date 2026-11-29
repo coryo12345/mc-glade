@@ -98,13 +98,26 @@ function sendFile(res, file, type) {
   res.statusCode = 200;
   res.setHeader('Content-Type', type);
   res.setHeader('Content-Length', String(st.size));
-  fs.createReadStream(file).pipe(res);
+  const stream = fs.createReadStream(file);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}
+
+/**
+ * Only answer requests addressed to this machine by a local name. Blocks DNS-rebinding pages
+ * from reading the API through a hostname that resolves to 127.0.0.1.
+ */
+export function isLocalHost(hostHeader) {
+  if (!hostHeader) return true;
+  const host = hostHeader.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost');
 }
 
 /** Connect-style middleware. Returns true if the request was handled. */
 export function handleMcApi(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (!url.pathname.startsWith('/api/mc/')) return false;
+  if (!isLocalHost(req.headers?.host)) return sendJson(res, 403, { error: 'Forbidden host' }), true;
   const dir = url.searchParams.get('dir') || defaultMinecraftDir();
   try {
     if (url.pathname === '/api/mc/info') {
@@ -123,7 +136,7 @@ export function handleMcApi(req, res) {
         return sendJson(res, 400, { error: 'Bad resource pack name' }), true;
       }
       const file = path.join(dir, 'resourcepacks', name);
-      if (!fs.existsSync(file)) return sendJson(res, 404, { error: 'Resource pack not found' }), true;
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return sendJson(res, 404, { error: 'Resource pack not found' }), true;
       sendFile(res, file, 'application/zip');
       return true;
     }

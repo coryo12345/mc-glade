@@ -61,7 +61,6 @@ export function genTower(s: TowerShape, g: GenContext): void {
   if (s.windows) {
     for (let yy = 3; yy < h - 2; yy += 6) {
       for (const [dx, dz] of cardinals) {
-        if (s.door && dx === 0 && dz === r && yy < 3) continue;
         for (const y of [by + yy, by + yy + 1]) g.set(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
       }
     }

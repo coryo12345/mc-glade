@@ -70,7 +70,8 @@ export function stateEditor(bakery: BlockBakery, state: string, onChange: (s: st
   return h('div', { class: 'state-editor' }, rows);
 }
 
-export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>, onChange: (key: string, value: unknown) => void): HTMLElement {
+/** `final` is false while a slider is still being dragged. */
+export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>, onChange: (key: string, value: unknown, final: boolean) => void): HTMLElement {
   return h(
     'div',
     { class: 'params' },
@@ -86,8 +87,9 @@ export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>,
           value: String(value),
           oninput: () => {
             out.textContent = input.value;
-            onChange(spec.key, Number(input.value));
+            onChange(spec.key, Number(input.value), false);
           },
+          onchange: () => onChange(spec.key, Number(input.value), true),
         });
         return h('label', { class: 'field' }, h('span', null, spec.label), input, out);
       }
@@ -96,7 +98,7 @@ export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>,
           'label',
           { class: 'field toggle' },
           h('span', null, spec.label),
-          h('input', { type: 'checkbox', checked: !!value, onchange: (e: Event) => onChange(spec.key, (e.target as HTMLInputElement).checked) }),
+          h('input', { type: 'checkbox', checked: !!value, onchange: (e: Event) => onChange(spec.key, (e.target as HTMLInputElement).checked, true) }),
           h('span', { class: 'switch' }),
         );
       }
@@ -116,7 +118,7 @@ export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>,
                   const btn = e.currentTarget as HTMLElement;
                   btn.parentElement!.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
                   btn.classList.add('active');
-                  onChange(spec.key, o);
+                  onChange(spec.key, o, true);
                 },
               },
               o,
@@ -129,13 +131,19 @@ export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>,
 }
 
 export function modal(title: string, body: Node, opts: { wide?: boolean; onClose?: () => void } = {}): { close: () => void; el: HTMLElement } {
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     backdrop.remove();
     window.removeEventListener('keydown', onKey, true);
     opts.onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
+      // Only the topmost dialog reacts.
+      const all = document.querySelectorAll('.modal-backdrop');
+      if (all[all.length - 1] !== backdrop) return;
       e.stopPropagation();
       close();
     }

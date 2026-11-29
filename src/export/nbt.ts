@@ -40,6 +40,39 @@ export const longArray = (v: BigInt64Array): NbtValue => ({ type: T.LongArray, v
 export const list = (elementType: T, value: NbtValue[]): NbtValue => ({ type: T.List, elementType, value });
 export const compound = (value: Record<string, NbtValue>): NbtValue => ({ type: T.Compound, value });
 
+/**
+ * Java's DataOutput "modified UTF-8": NUL is two bytes and characters outside the BMP are
+ * written as two 3-byte surrogates. Plain UTF-8 4-byte sequences make readUTF() throw.
+ */
+export function encodeModifiedUtf8(s: string): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c !== 0 && c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  return Uint8Array.from(out);
+}
+
+export function decodeModifiedUtf8(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; ) {
+    const a = b[i];
+    if (a < 0x80) {
+      s += String.fromCharCode(a);
+      i += 1;
+    } else if ((a & 0xe0) === 0xc0) {
+      s += String.fromCharCode(((a & 0x1f) << 6) | (b[i + 1] & 0x3f));
+      i += 2;
+    } else {
+      s += String.fromCharCode(((a & 0x0f) << 12) | ((b[i + 1] & 0x3f) << 6) | (b[i + 2] & 0x3f));
+      i += 3;
+    }
+  }
+  return s;
+}
+
 class Writer {
   private buf = new Uint8Array(1 << 16);
   private view = new DataView(this.buf.buffer);
@@ -94,7 +127,8 @@ class Writer {
     this.pos += b.length;
   }
   string(s: string) {
-    const b = new TextEncoder().encode(s);
+    const b = encodeModifiedUtf8(s);
+    if (b.length > 0xffff) throw new Error('NBT string too long');
     this.u16(b.length);
     this.bytes(b);
   }
@@ -188,7 +222,7 @@ class Reader {
   }
   string() {
     const n = this.u16();
-    const s = new TextDecoder().decode(this.buf.subarray(this.pos, this.pos + n));
+    const s = decodeModifiedUtf8(this.buf.subarray(this.pos, this.pos + n));
     this.pos += n;
     return s;
   }

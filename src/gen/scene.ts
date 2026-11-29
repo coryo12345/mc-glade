@@ -46,6 +46,8 @@ export interface BuildResult {
   world: VoxelWorld;
   /** packed key → id of the shape that produced the block (absent for manual edits). */
   owner: Map<number, string>;
+  /** Positions where a shape generated a block that a manual edit then replaced. */
+  shadowed: Set<number>;
 }
 
 /** Composes shapes + manual edits into a world, caching per-shape generation. */
@@ -85,14 +87,16 @@ export class SceneBuilder {
     }
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
 
-    for (const [pos, state] of Object.entries(scene.edits)) {
+    const shadowed = new Set<number>();
+    for (const [pos, state] of Object.entries(scene.edits ?? {})) {
       const [x, y, z] = pos.split(',').map(Number);
+      if (![x, y, z].every(Number.isInteger) || typeof state !== 'string') continue;
       const k = packKey(x, y, z);
-      owner.delete(k);
+      if (owner.delete(k)) shadowed.add(k);
       if (isAir(state)) world.blocks.delete(k);
       else world.blocks.set(k, registry.id(state));
     }
     postProcess(world, { isSolid: this.isSolid });
-    return { world, owner };
+    return { world, owner, shadowed };
   }
 }

@@ -75,3 +75,18 @@ describe('litematic', () => {
   });
 });
 
+
+describe('nbt strings', () => {
+  it('uses Java modified UTF-8 (NUL as 2 bytes, astral chars as surrogate pairs)', async () => {
+    const { encodeModifiedUtf8, decodeModifiedUtf8 } = await import('../src/export/nbt');
+    expect([...encodeModifiedUtf8('\0')]).toEqual([0xc0, 0x80]);
+    // U+1F3F0 (castle) → two 3-byte surrogates, never a 4-byte UTF-8 sequence.
+    const castle = encodeModifiedUtf8('\u{1F3F0}');
+    expect(castle.length).toBe(6);
+    expect(castle.every((b) => (b & 0xf8) !== 0xf0)).toBe(true);
+    const s = 'Castle 🏰 é\0x';
+    expect(decodeModifiedUtf8(encodeModifiedUtf8(s))).toBe(s);
+    const r = readNbt(writeNbt(compound({ n: str(s) })));
+    expect(toPlain(r.value)).toEqual({ n: s });
+  });
+});

@@ -35,16 +35,24 @@ async function fetchBytes(url: string, label: string, progress: Progress): Promi
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to load ${label}: ${res.status} ${await res.text()}`);
   const total = Number(res.headers.get('Content-Length')) || 0;
-  if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-  const out = new Uint8Array(total);
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  // Collect chunks rather than trusting Content-Length (it is the encoded size when the
+  // response is compressed, and may be absent).
+  const chunks: Uint8Array[] = [];
   const reader = res.body.getReader();
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    out.set(value, got);
+    chunks.push(value);
     got += value.length;
-    progress(`Downloading ${label}…`, got / total);
+    if (total) progress(`Downloading ${label}…`, Math.min(1, got / total));
+  }
+  const out = new Uint8Array(got);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
   }
   return out;
 }

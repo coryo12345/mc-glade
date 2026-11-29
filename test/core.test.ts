@@ -101,3 +101,10 @@ describe('postprocess', () => {
     expect(parseState(w.get(0, 0, 0)!).props).toMatchObject({ east: 'low', up: 'true' });
   });
 });
+
+describe('normalizePalette weights', () => {
+  it('keeps zero weights and defaults invalid ones to 1', () => {
+    const p = normalizePalette({ id: 'x', name: 'x', roles: { wall: [{ block: 'minecraft:stone', weight: 0 }, { block: 'minecraft:dirt', weight: 'abc' as unknown as number }] } as never });
+    expect(p.roles.wall.map((b) => b.weight)).toEqual([0, 1]);
+  });
+});

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultMinecraftDir, handleMcApi } from './mc-api.mjs';
+import { defaultMinecraftDir, handleMcApi, isLocalHost } from './mc-api.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const portIdx = process.argv.indexOf('--port');
@@ -27,16 +27,28 @@ if (!fs.existsSync(path.join(root, 'index.html'))) {
 
 http
   .createServer((req, res) => {
+    if (!isLocalHost(req.headers.host)) {
+      res.statusCode = 403;
+      return res.end();
+    }
     if (handleMcApi(req, res)) return;
-    const url = new URL(req.url, 'http://localhost');
-    let file = path.normalize(path.join(root, decodeURIComponent(url.pathname)));
-    if (!file.startsWith(root)) {
+    let file;
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      file = path.normalize(path.join(root, decodeURIComponent(url.pathname)));
+    } catch {
+      res.statusCode = 400;
+      return res.end();
+    }
+    if (file !== root && !file.startsWith(root + path.sep)) {
       res.statusCode = 403;
       return res.end();
     }
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
     res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
-    fs.createReadStream(file).pipe(res);
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   })
   .listen(port, '127.0.0.1', () => {
     console.log(`MC Glade running at http://localhost:${port}`);

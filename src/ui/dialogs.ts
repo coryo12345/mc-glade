@@ -288,7 +288,10 @@ export function exportDialog(app: App): void {
   const stacks = (n: number) => (n >= 64 ? `${Math.floor(n / 64)}×64${n % 64 ? ` + ${n % 64}` : ''}` : String(n));
   const missing = app.bakery.hasAssets ? mats.filter(([n]) => !app.bakery.has(n)).map(([n]) => n) : [];
   const download = () => {
-    app.scene.name = name.value;
+    if (app.scene.name !== name.value) {
+      app.scene.name = name.value;
+      app.commit();
+    }
     app.settings.author = author.value;
     app.saveSettings();
     const f = fmt.value as 'litematic' | 'schem';

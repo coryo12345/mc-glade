@@ -103,11 +103,12 @@ const SPECIES: Record<string, [string, string]> = {
 export function genTree(s: TreeShape, g: GenContext): void {
   const h = clamp(s.height, 3, 32);
   const { x, z, seed } = s;
+  const species = SPECIES[s.species] ?? SPECIES.oak;
   const by = s.baseY;
   const logOf = (y: number) =>
-    s.species === 'palette' ? g.oriented('log', x, y, z, 'minecraft:oak_log', 'y') : withProps(SPECIES[s.species][0], { axis: 'y' });
+    s.species === 'palette' ? g.oriented('log', x, y, z, 'minecraft:oak_log', 'y') : withProps(species[0], { axis: 'y' });
   const leafOf = (lx: number, ly: number, lz: number) =>
-    leafState(s.species === 'palette' ? g.role('leaves', lx, ly, lz, 'minecraft:oak_leaves') : SPECIES[s.species][1]);
+    leafState(s.species === 'palette' ? g.role('leaves', lx, ly, lz, 'minecraft:oak_leaves') : species[1]);
 
   for (let y = by; y < by + h; y++) g.set(x, y, z, logOf(y));
 

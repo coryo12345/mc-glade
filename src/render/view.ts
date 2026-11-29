@@ -52,6 +52,8 @@ export class View {
   private selectionBox: THREE.Box3Helper;
   private guide: THREE.Line;
   private guideDots = new THREE.Group();
+  private guideDotGeo = new THREE.SphereGeometry(0.22, 10, 8);
+  private guideDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
   private grid: THREE.GridHelper;
   readonly keys = new Set<string>();
   private lastTime = performance.now();
@@ -330,7 +332,8 @@ export class View {
     const d = ray.direction;
     let groundHit: BlockHit | null = null;
     if (d.y < -1e-6) {
-      const t = (0 - o.y) / d.y;
+      // Use the visible ground height so blocks at y = -1 (paths, plinths) stay pickable.
+      const t = (GROUND_Y - o.y) / d.y;
       if (t > 0 && t < maxDist) {
         const p = o.clone().addScaledVector(d, t);
         groundHit = { x: Math.floor(p.x), y: -1, z: Math.floor(p.z), normal: [0, 1, 0], point: p, ground: true, dist: t };
@@ -341,7 +344,8 @@ export class View {
     let z = Math.floor(o.z);
     const step = [Math.sign(d.x), Math.sign(d.y), Math.sign(d.z)];
     const tDelta = [Math.abs(1 / d.x), Math.abs(1 / d.y), Math.abs(1 / d.z)];
-    const next = (p: number, s: number, f: number) => (s > 0 ? Math.floor(p) + 1 - p : p - Math.floor(p)) * f;
+    // Axis-parallel rays: never step along that axis (avoids 0 × Infinity = NaN).
+    const next = (p: number, s: number, f: number) => (s === 0 ? Infinity : (s > 0 ? Math.floor(p) + 1 - p : p - Math.floor(p)) * f);
     const tMax = [next(o.x, step[0], tDelta[0]), next(o.y, step[1], tDelta[1]), next(o.z, step[2], tDelta[2])];
     let t = 0;
     let normal: [number, number, number] = [0, 1, 0];
@@ -428,6 +432,7 @@ export class View {
       if (!seen.has(id)) {
         this.handleGroup.remove(m);
         m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
         this.handleMeshes.delete(id);
       }
     }
@@ -449,7 +454,7 @@ export class View {
     this.guide.visible = pts.length > 1;
     this.guideDots.clear();
     for (const p of pts) {
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+      const dot = new THREE.Mesh(this.guideDotGeo, this.guideDotMat);
       dot.renderOrder = 12;
       dot.position.copy(p);
       this.guideDots.add(dot);
