@@ -1,0 +1,261 @@
+// Parametric "shapes" — the Tiny Glade-style building blocks of a scene. Each shape is pure data;
+// generators turn it into voxels. Shapes stay editable after placement.
+
+export type ShapeKind = 'house' | 'tower' | 'wall' | 'path' | 'tree';
+export type Pt = [number, number];
+
+interface ShapeBase {
+  id: string;
+  kind: ShapeKind;
+  paletteId: string;
+  baseY: number;
+  seed: number;
+}
+
+export interface HouseShape extends ShapeBase {
+  kind: 'house';
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  floors: number;
+  floorHeight: number;
+  roof: 'gable' | 'hip' | 'flat' | 'none';
+  roofAxis: 'auto' | 'x' | 'z';
+  overhang: number;
+  windowSpacing: number;
+  pillars: boolean;
+  beams: boolean;
+  door: boolean;
+  doorSide: 'south' | 'north' | 'east' | 'west';
+  chimney: boolean;
+}
+
+export interface TowerShape extends ShapeBase {
+  kind: 'tower';
+  cx: number;
+  cz: number;
+  radius: number;
+  height: number;
+  roof: 'cone' | 'crenellated' | 'flat';
+  steep: boolean;
+  windows: boolean;
+  door: boolean;
+}
+
+export interface WallShape extends ShapeBase {
+  kind: 'wall';
+  points: Pt[];
+  height: number;
+  thickness: number;
+  style: 'stone' | 'fence' | 'hedge';
+  crenellations: boolean;
+  posts: boolean;
+}
+
+export interface PathShape extends ShapeBase {
+  kind: 'path';
+  points: Pt[];
+  width: number;
+  ragged: boolean;
+}
+
+export interface TreeShape extends ShapeBase {
+  kind: 'tree';
+  x: number;
+  z: number;
+  species: 'oak' | 'spruce' | 'birch' | 'cherry' | 'palette';
+  height: number;
+}
+
+export type Shape = HouseShape | TowerShape | WallShape | PathShape | TreeShape;
+
+let idCounter = 0;
+export function newId(prefix = 's'): string {
+  idCounter++;
+  return `${prefix}${Date.now().toString(36)}${idCounter.toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
+}
+
+export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
+  const base = { id: newId(), paletteId, baseY: 0, seed: Math.floor(Math.random() * 1e6) };
+  switch (kind) {
+    case 'house':
+      return {
+        ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto',
+        overhang: 1, windowSpacing: 3, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
+      };
+    case 'tower':
+      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true };
+    case 'wall':
+      return { ...base, kind, points: [], height: 4, thickness: 1, style: 'stone', crenellations: true, posts: true };
+    case 'path':
+      return { ...base, kind, points: [], width: 3, ragged: true };
+    case 'tree':
+      return { ...base, kind, x: 0, z: 0, species: 'oak', height: 6 };
+  }
+}
+
+// ---- Parameter specs drive the generic property editor -------------------------------------
+
+export type ParamSpec =
+  | { key: string; label: string; type: 'int'; min: number; max: number }
+  | { key: string; label: string; type: 'bool' }
+  | { key: string; label: string; type: 'select'; options: string[] };
+
+export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
+  house: [
+    { key: 'floors', label: 'Floors', type: 'int', min: 1, max: 6 },
+    { key: 'floorHeight', label: 'Floor height', type: 'int', min: 3, max: 8 },
+    { key: 'roof', label: 'Roof', type: 'select', options: ['gable', 'hip', 'flat', 'none'] },
+    { key: 'roofAxis', label: 'Ridge direction', type: 'select', options: ['auto', 'x', 'z'] },
+    { key: 'overhang', label: 'Roof overhang', type: 'int', min: 0, max: 3 },
+    { key: 'windowSpacing', label: 'Window spacing', type: 'int', min: 2, max: 8 },
+    { key: 'pillars', label: 'Corner pillars', type: 'bool' },
+    { key: 'beams', label: 'Timber beams', type: 'bool' },
+    { key: 'door', label: 'Door', type: 'bool' },
+    { key: 'doorSide', label: 'Door side', type: 'select', options: ['south', 'north', 'east', 'west'] },
+    { key: 'chimney', label: 'Chimney', type: 'bool' },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+  tower: [
+    { key: 'radius', label: 'Radius', type: 'int', min: 2, max: 12 },
+    { key: 'height', label: 'Height', type: 'int', min: 4, max: 48 },
+    { key: 'roof', label: 'Roof', type: 'select', options: ['cone', 'crenellated', 'flat'] },
+    { key: 'steep', label: 'Steep roof', type: 'bool' },
+    { key: 'windows', label: 'Windows', type: 'bool' },
+    { key: 'door', label: 'Door', type: 'bool' },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+  wall: [
+    { key: 'style', label: 'Style', type: 'select', options: ['stone', 'fence', 'hedge'] },
+    { key: 'height', label: 'Height', type: 'int', min: 1, max: 24 },
+    { key: 'thickness', label: 'Thickness', type: 'int', min: 1, max: 4 },
+    { key: 'crenellations', label: 'Crenellations', type: 'bool' },
+    { key: 'posts', label: 'Corner posts', type: 'bool' },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+  path: [
+    { key: 'width', label: 'Width', type: 'int', min: 1, max: 9 },
+    { key: 'ragged', label: 'Natural edges', type: 'bool' },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+  tree: [
+    { key: 'species', label: 'Species', type: 'select', options: ['oak', 'spruce', 'birch', 'cherry', 'palette'] },
+    { key: 'height', label: 'Height', type: 'int', min: 3, max: 20 },
+    { key: 'baseY', label: 'Elevation', type: 'int', min: -16, max: 64 },
+  ],
+};
+
+export const KIND_LABEL: Record<ShapeKind, string> = {
+  house: 'House',
+  tower: 'Tower',
+  wall: 'Wall',
+  path: 'Path',
+  tree: 'Tree',
+};
+
+// ---- Handles: draggable control points shown when a shape is selected -------------------------
+
+export interface Handle {
+  id: string;
+  x: number;
+  z: number;
+  kind: 'corner' | 'move' | 'radius' | 'point';
+}
+
+export function getHandles(s: Shape): Handle[] {
+  switch (s.kind) {
+    case 'house': {
+      const hs: Handle[] = [
+        { id: 'c00', x: s.x0, z: s.z0, kind: 'corner' },
+        { id: 'c10', x: s.x1, z: s.z0, kind: 'corner' },
+        { id: 'c11', x: s.x1, z: s.z1, kind: 'corner' },
+        { id: 'c01', x: s.x0, z: s.z1, kind: 'corner' },
+      ];
+      hs.push({ id: 'move', x: Math.round((s.x0 + s.x1) / 2), z: Math.round((s.z0 + s.z1) / 2), kind: 'move' });
+      return hs;
+    }
+    case 'tower':
+      return [
+        { id: 'move', x: s.cx, z: s.cz, kind: 'move' },
+        { id: 'radius', x: s.cx + s.radius, z: s.cz, kind: 'radius' },
+      ];
+    case 'wall':
+    case 'path': {
+      const hs: Handle[] = s.points.map((p, i) => ({ id: `p${i}`, x: p[0], z: p[1], kind: 'point' as const }));
+      if (s.points.length > 1) {
+        const c = centroid(s.points);
+        hs.push({ id: 'move', x: c[0], z: c[1], kind: 'move' });
+      }
+      return hs;
+    }
+    case 'tree':
+      return [{ id: 'move', x: s.x, z: s.z, kind: 'move' }];
+  }
+}
+
+function centroid(pts: Pt[]): Pt {
+  let x = 0;
+  let z = 0;
+  for (const p of pts) {
+    x += p[0];
+    z += p[1];
+  }
+  return [Math.round(x / pts.length), Math.round(z / pts.length)];
+}
+
+/** Apply a handle drag. `x,z` is the new block position of the handle. */
+export function moveHandle(s: Shape, handleId: string, x: number, z: number): void {
+  const h = getHandles(s).find((hh) => hh.id === handleId);
+  if (!h) return;
+  if (handleId === 'move') {
+    translateShape(s, x - h.x, z - h.z);
+    return;
+  }
+  switch (s.kind) {
+    case 'house':
+      if (handleId[1] === '0') s.x0 = x;
+      else s.x1 = x;
+      if (handleId[2] === '0') s.z0 = z;
+      else s.z1 = z;
+      break;
+    case 'tower':
+      if (handleId === 'radius') s.radius = clamp(Math.round(Math.hypot(x - s.cx, z - s.cz)), 2, 12);
+      break;
+    case 'wall':
+    case 'path': {
+      const i = Number(handleId.slice(1));
+      if (s.points[i]) s.points[i] = [x, z];
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+export function translateShape(s: Shape, dx: number, dz: number): void {
+  switch (s.kind) {
+    case 'house':
+      s.x0 += dx;
+      s.x1 += dx;
+      s.z0 += dz;
+      s.z1 += dz;
+      break;
+    case 'tower':
+      s.cx += dx;
+      s.cz += dz;
+      break;
+    case 'wall':
+    case 'path':
+      s.points = s.points.map(([x, z]) => [x + dx, z + dz] as Pt);
+      break;
+    case 'tree':
+      s.x += dx;
+      s.z += dz;
+      break;
+  }
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}

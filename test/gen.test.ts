@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { blockName, isDoor, isStairs, parseState } from '../src/core/blockstate';
+import { PRESET_PALETTES } from '../src/core/palette';
+import { windowPositions } from '../src/gen/house';
+import { polylineCells } from '../src/gen/lines';
+import { SceneBuilder, emptyScene, type SceneData } from '../src/gen/scene';
+import { defaultsFor, getHandles, moveHandle, type HouseShape, type Shape } from '../src/gen/shapes';
+import { ringCells } from '../src/gen/tower';
+
+const palettes = new Map(PRESET_PALETTES.map((p) => [p.id, p]));
+const pid = PRESET_PALETTES[0].id;
+
+function build(...shapes: Shape[]) {
+  const scene: SceneData = { ...emptyScene(), shapes };
+  return new SceneBuilder().build(scene, palettes);
+}
+
+describe('windowPositions', () => {
+  it('centres windows and avoids corners', () => {
+    expect(windowPositions(7, 3)).toEqual([0 + 1, 4].map((v) => v)); // usable 1..5 → 1,4? centred
+    expect(windowPositions(1, 3)).toEqual([0]);
+    expect(windowPositions(5, 2)).toEqual([1, 3]);
+    for (const L of [3, 4, 6, 9, 12]) {
+      for (const i of windowPositions(L, 3)) {
+        expect(i).toBeGreaterThanOrEqual(0);
+        expect(i).toBeLessThan(L);
+      }
+    }
+  });
+});
+
+describe('house', () => {
+  const house = (over: Partial<HouseShape> = {}): HouseShape => ({ ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 8, z1: 6, seed: 1, ...over });
+
+  it('generates walls, a door and a roof within the expected bounds', () => {
+    const { world } = build(house());
+    const b = world.bounds()!;
+    expect(b.min).toEqual([-1, -1, -1]); // overhang 1
+    expect(b.max[0]).toBe(9);
+    expect(b.max[2]).toBe(7);
+    // door on the south wall, centred
+    const lower = world.get(4, 0, 6)!;
+    expect(isDoor(lower)).toBe(true);
+    expect(parseState(lower).props).toMatchObject({ half: 'lower', facing: 'north' });
+    expect(parseState(world.get(4, 1, 6)!).props.half).toBe('upper');
+    // interior is hollow
+    expect(world.get(4, 1, 3)).toBeUndefined();
+    // roof stairs exist and get straight shapes on the gable roof
+    let stairs = 0;
+    world.forEach((_x, _y, _z, s) => {
+      if (isStairs(s)) {
+        stairs++;
+        expect(parseState(s).props.shape).toBe('straight');
+      }
+    });
+    expect(stairs).toBeGreaterThan(20);
+  });
+
+  it('hip roof produces outer corners', () => {
+    const { world } = build(house({ roof: 'hip' }));
+    const shapes = new Set<string>();
+    world.forEach((_x, _y, _z, s) => {
+      if (isStairs(s)) shapes.add(parseState(s).props.shape);
+    });
+    expect(shapes.has('straight')).toBe(true);
+    expect([...shapes].some((s) => s.startsWith('outer'))).toBe(true);
+  });
+
+  it('is deterministic', () => {
+    const a = build(house()).world;
+    const b = build(house()).world;
+    expect(a.diffChunks(b).size).toBe(0);
+  });
+
+  it('logs in beams are oriented along the wall', () => {
+    const { world } = build(house({ floors: 2 }));
+    const beam = world.get(3, 4, 0)!; // north wall beam row at y = floorHeight
+    expect(blockName(beam)).toMatch(/log|wood/);
+    expect(parseState(beam).props.axis).toBe('x');
+  });
+
+  it('handles move corners and translate', () => {
+    const h = house();
+    moveHandle(h, 'c11', 12, 10);
+    expect([h.x1, h.z1]).toEqual([12, 10]);
+    moveHandle(h, 'move', 0, 0);
+    const m = getHandles(h).find((x) => x.id === 'move')!;
+    expect([m.x, m.z]).toEqual([0, 0]);
+  });
+});
+
+describe('other shapes', () => {
+  it('tower ring is closed', () => {
+    for (const r of [2, 3, 5, 8]) {
+      const ring = new Set(ringCells(r).map(([a, b]) => `${a},${b}`));
+      // every ring cell has at least two 8-neighbours in the ring (closed loop)
+      for (const key of ring) {
+        const [a, b] = key.split(',').map(Number);
+        let n = 0;
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if ((dx || dz) && ring.has(`${a + dx},${b + dz}`)) n++;
+        expect(n).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  it('tower generates a cone roof', () => {
+    const t = { ...defaultsFor('tower', pid), seed: 3 } as Shape;
+    const { world } = build(t);
+    expect(world.size).toBeGreaterThan(100);
+    expect(world.bounds()!.max[1]).toBeGreaterThan(12);
+  });
+
+  it('thick lines have exact width', () => {
+    expect(polylineCells([[0, 0], [10, 0]], 1).size).toBe(11);
+    const w3 = [...polylineCells([[0, 0], [10, 0]], 3).values()].filter((c) => c.x === 5).map((c) => c.z).sort();
+    expect(w3).toEqual([-1, 0, 1]);
+  });
+
+  it('diagonal 1-wide lines are 4-connected', () => {
+    const cells = polylineCells([[0, 0], [8, 8]], 1);
+    for (const { x, z } of cells.values()) {
+      if (x === 8 && z === 8) continue;
+      expect(cells.has(`${x + 1},${z}`) || cells.has(`${x},${z + 1}`)).toBe(true);
+    }
+  });
+
+  it('paths do not overwrite earlier shapes, walls and trees generate', () => {
+    const house = { ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 6, z1: 6 };
+    const path = { ...defaultsFor('path', pid), points: [[-5, 3], [12, 3]] } as Shape;
+    const { world, owner } = build(house, path);
+    expect(owner.get([...world.blocks.keys()][0])).toBeDefined();
+    // foundation of the house at y=-1 survives under the path
+    expect(blockName(world.get(0, -1, 3)!)).not.toMatch(/path|gravel|dirt/);
+    expect(world.get(-4, -1, 3)).toBeDefined();
+    const wall = { ...defaultsFor('wall', pid), points: [[0, 20], [10, 20], [10, 30]] } as Shape;
+    expect(build(wall).world.size).toBeGreaterThan(50);
+    for (const species of ['oak', 'spruce', 'birch', 'cherry', 'palette'] as const) {
+      const tree = { ...defaultsFor('tree', pid), species } as Shape;
+      const w = build(tree).world;
+      let leaves = 0;
+      w.forEach((_x, _y, _z, s) => {
+        if (s.includes('leaves')) {
+          leaves++;
+          expect(parseState(s).props.persistent).toBe('true');
+        }
+      });
+      expect(leaves, species).toBeGreaterThan(10);
+    }
+  });
+
+  it('manual edits override shapes', () => {
+    const scene: SceneData = { ...emptyScene(), shapes: [{ ...defaultsFor('house', pid) } as Shape], edits: { '0,1,0': 'minecraft:air', '50,0,50': 'minecraft:gold_block' } };
+    const { world } = new SceneBuilder().build(scene, palettes);
+    expect(world.get(0, 1, 0)).toBeUndefined();
+    expect(world.get(50, 0, 50)).toBe('minecraft:gold_block');
+  });
+});
