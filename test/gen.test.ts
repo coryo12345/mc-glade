@@ -538,3 +538,23 @@ describe('lean-to against a house', () => {
     expect(world.get(10, -1, 3)).toBeTruthy();
   });
 });
+
+describe('doors and dormers', () => {
+  it('puts no window above a house door', () => {
+    for (const floorHeight of [4, 5, 6]) {
+      const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 10, z1: 6, floors: 1, floorHeight, door: true, doorSide: 'south' as const };
+      const { world } = build(h);
+      for (let y = 2; y < floorHeight; y++) expect(/pane|glass/.test(world.get(5, y, 6) ?? ''), `fh=${floorHeight} y=${y}`).toBe(false);
+    }
+  });
+  it('keeps dormers on hip roofs clear of the end slopes', async () => {
+    const { leaks } = await import('./leak');
+    for (const at of [0, 1, 5, 9]) {
+      for (const width of [3, 4, 5, 7]) {
+        const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 10, z1: 7, roof: 'hip' as const, details: 'plain' as const, chimney: false, door: false,
+          features: [defaultFeature('dormer', { side: 'north', at, width })] };
+        expect(leaks([h]), `at=${at} w=${width}`).toEqual([]);
+      }
+    }
+  });
+});

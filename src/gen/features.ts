@@ -522,6 +522,8 @@ function balcony(g: GenContext, h: HouseHost, f: Feature): boolean {
   }
   const [dx, dz] = P(fr, a + Math.floor((w - 1) / 2), 0);
   doorAt(g, dx, y0 + 1, dz, f.side);
+  // No window left above the door.
+  for (let y = y0 + 3; y < storey(h, L).ceil; y++) g.set(dx, y, dz, g.role('wall', dx, y, dz, 'minecraft:oak_planks'));
   // A lantern on the railing corner.
   const [lx, lz] = P(fr, a, dp);
   const light = g.role('light', lx, y0 + 2, lz, 'minecraft:lantern');
@@ -584,13 +586,28 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
   let w = widthOf(f);
   while (w >= 3 && kr < 2 + Math.floor((w - 1) / 2)) w -= 2;
   if (w < 3) return false;
-  const half = Math.floor((w - 1) / 2);
+  let half = Math.floor((w - 1) / 2);
   const fr = frameOf(h.upper, f.side);
-  const a = startOf(fr, f.at, w);
+  // Reach back until the dormer roof is buried in the main roof (the rest is hidden inside it).
+  let dd = Math.min(kr, 3 + half);
+  // On a hip roof the end slopes are lower than the side slopes: keep the dormer clear of them,
+  // or the back of the dormer would stick out above the roof and leave a hole.
+  let lo = 0;
+  let hi = fr.len - w;
+  if (h.s.roof === 'hip') {
+    for (;;) {
+      lo = dd;
+      hi = fr.len - w - dd;
+      if (hi >= lo || w <= 3) break;
+      w -= 2;
+      half = Math.floor((w - 1) / 2);
+      dd = Math.min(kr, 3 + half);
+    }
+    if (hi < lo) return false;
+  }
+  const a = clamp(startOf(fr, f.at, w), lo, hi);
   const yb = h.yTop + 1;
   const y0 = h.yTop + 3;
-  // Reach back until the dormer roof is buried in the main roof (the rest is hidden inside it).
-  const dd = Math.min(kr, 3 + half);
   for (let d = -dd; d <= 0; d++) {
     for (const u of [a, a + w - 1]) {
       const [x, z] = P(fr, u, d);

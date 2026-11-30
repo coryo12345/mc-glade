@@ -121,6 +121,9 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
     { dir: 'east', cells: run(x1, z0 + 1, 0, 1, D - 2) },
   ];
 
+  // The door goes in the middle of its wall; no window is put above it on the ground floor.
+  const doorSide = s.door ? (sides.find((sd) => sd.dir === s.doorSide) ?? sides[1]) : null;
+  const doorI = doorSide ? Math.floor((doorSide.cells.length - 1) / 2) : -1;
   const windowIdx = new Map<Dir, Set<number>>();
   for (const side of sides) {
     const idx = windowPositions(side.cells.length, s.windowSpacing);
@@ -129,6 +132,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
       const lo = f * fh + 2;
       const hi = Math.min(f * fh + fh - 1, Math.max(lo, f * fh + fh - 2));
       for (const i of idx) {
+        if (f === 0 && side === doorSide && i === doorI) continue;
         const [x, z] = side.cells[i];
         for (let yy = lo; yy <= hi; yy++) g.set(x, by + yy, z, g.role('window', x, by + yy, z, F.window));
         // Most windows are lit at night (the house has interior lamps unless it is plain).
