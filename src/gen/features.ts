@@ -663,7 +663,7 @@ function leanTo(g: GenContext, h: Host, f: Feature): boolean {
     shedSide: OPPOSITE[f.side] as Side,
     jetty: false,
     overhang: 1,
-    windowSpacing: host.kind === 'house' ? host.windowSpacing : 3,
+    windowSpacing: host.kind === 'house' ? host.windowSpacing : 4,
     pillars: host.kind === 'house' ? host.pillars : true,
     beams: host.kind === 'house' ? host.beams : true,
     door: f.door,

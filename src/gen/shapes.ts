@@ -112,7 +112,7 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
     case 'house':
       return {
         ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto', shedSide: 'north',
-        jetty: false, overhang: 1, windowSpacing: 3, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
+        jetty: false, overhang: 1, windowSpacing: 4, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
         details: 'cozy', weathering: 0, features: [],
       };
     case 'tower':
