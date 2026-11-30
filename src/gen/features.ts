@@ -10,7 +10,7 @@ import { type Dir, dirFromVector, OPPOSITE, withProps } from '../core/blockstate
 import { type Palette, RolePicker } from '../core/palette';
 import { type Bounds, unpackKey } from '../core/voxels';
 import { GenContext, type ShapeOutput } from './context';
-import { hanging, standing } from './decor';
+import { flowerAt, hanging, POTTED, standing, trapdoorFor } from './decor';
 import { genHouse } from './house';
 import type { HouseShape, ParamSpec, TowerShape } from './shapes';
 import { diskCells, genTower, inDisk, ringCells } from './tower';
@@ -493,6 +493,16 @@ function porch(g: GenContext, h: Host, f: Feature): boolean {
       }
     }
   }
+  // Thicken the roof: an upside-down stair under each row that steps down to the next one
+  // (only where there's still headroom under it).
+  for (let d = 1; d < dp; d++) {
+    if (yr(d) - yr(d + 1) !== 1 || yr(d) - 1 < by + 2) continue;
+    for (let u = a; u < a + w; u++) {
+      if (posts.has(u) && d === dp) continue;
+      const [x, z] = P(fr, u, d);
+      if (!hostHas(h, x, z, rect)) g.set(x, yr(d) - 1, z, stairs(g, x, yr(d) - 1, z, f.side, 'top'));
+    }
+  }
   const ld = Math.ceil(dp / 2);
   const [lx, lz] = P(fr, mid, ld);
   const light = g.role('light', lx, yr(ld) - 1, lz, 'minecraft:lantern');
@@ -575,6 +585,11 @@ function bay(g: GenContext, h: Host, f: Feature): boolean {
       for (let u = a; u < a + w; u++) {
         const [x, z] = P(fr, u, d);
         if (!hostHas(h, x, z, rect)) g.set(x, yb - 2 - k, z, stairs(g, x, yb - 2 - k, z, toward, 'top'));
+        // Fill behind each step, so the corbel is solid rather than stairs touching at corners.
+        for (let dd = 1; dd < d; dd++) {
+          const [ix, iz] = P(fr, u, dd);
+          if (!hostHas(h, ix, iz, rect)) g.set(ix, yb - 2 - k, iz, g.role('trim', ix, yb - 2 - k, iz, 'minecraft:spruce_planks'));
+        }
       }
     }
   }
@@ -622,7 +637,21 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
   for (let d = -dd; d <= 0; d++) {
     for (const u of [a, a + w - 1]) {
       const [x, z] = P(fr, u, d);
-      for (let y = yb; y < y0; y++) g.set(x, y, z, g.role('wall', x, y, z, 'minecraft:oak_planks'));
+      // Timber corner posts at the front, wall behind.
+      for (let y = yb; y < y0; y++) g.set(x, y, z, d === 0 ? g.oriented('accent', x, y, z, 'minecraft:oak_log', 'y') : g.role('wall', x, y, z, 'minecraft:oak_planks'));
+    }
+  }
+  // Open shutters beside the window and, with room for a sill, a flower box under it.
+  const trap = trapdoorFor(g.role('door', a, yb, a, 'minecraft:oak_door'));
+  for (const u of [a, a + w - 1]) {
+    const [x, z] = P(fr, u, 1);
+    g.set(x, y0 - 1, z, withProps(trap, { facing: f.side, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+  }
+  if (wallRows === 2 && h.s.details !== 'plain') {
+    for (let u = a + 1; u < a + w - 1; u++) {
+      const [x, z] = P(fr, u, 1);
+      g.set(x, yb, z, withProps(trap, { facing: f.side, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
+      g.set(x, yb + 1, z, flowerAt(x, z, h.s.seed + u, POTTED));
     }
   }
   for (let u = a + 1; u < a + w - 1; u++) {
@@ -646,6 +675,11 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
         const [bx, bz] = P(fr, ub, d);
         g.set(ax, y, az, stairs(g, ax, y, az, tDir(fr, 1)));
         g.set(bx, y, bz, stairs(g, bx, y, bz, tDir(fr, -1)));
+        // Thicken the front overhang (row 0 sits over the shutters).
+        if (d === 1 && i > 0) {
+          g.set(ax, y - 1, az, stairs(g, ax, y - 1, az, tDir(fr, -1), 'top'));
+          g.set(bx, y - 1, bz, stairs(g, bx, y - 1, bz, tDir(fr, 1), 'top'));
+        }
         // Close the front gable.
         if (d === 0) for (let u = ua + 1; u < ub; u++) {
           const [x, z] = P(fr, u, 0);

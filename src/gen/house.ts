@@ -1,6 +1,6 @@
-import { type Dir, DIR_VEC, OPPOSITE, withProps } from '../core/blockstate';
+import { type Dir, DIR_VEC, isStairs, OPPOSITE, withProps } from '../core/blockstate';
 import { hash3, rand3 } from '../core/rng';
-import { packKey } from '../core/voxels';
+import { packKey, registry, unpackKey } from '../core/voxels';
 import type { GenContext } from './context';
 import { applyWeathering, bush, flowerAt, groundCover, hanging, POTTED, standing, trapdoorFor } from './decor';
 import { clamp, type HouseShape } from './shapes';
@@ -306,6 +306,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
     g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: top + 0.8, z: cz + 0.5, at: packKey(cx, top, cz) });
   }
   g.trace = null;
+  thickenOverhang(g, roofCells, (x, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
   for (const k of roofCells) g.out.roof.add(k);
   g.span = wallSpan;
 
@@ -393,6 +394,27 @@ export function jettyBrackets(g: GenContext, s: HouseShape): void {
       const facing: Dir = z === z0 ? 'south' : z === z1 ? 'north' : x === x0 ? 'east' : 'west';
       g.soft(x, y, z, withProps(g.role('roofStairs', x, y, z, F.stairs), { facing, half: 'top', waterlogged: 'false' }));
     }
+  }
+}
+
+/**
+ * Thicken a stair roof's overhang: under every roof stair standing outside the walls, an
+ * upside-down stair facing the other way. Seen from below, the steps then join into a solid
+ * sloped underside instead of touching only at their corners. The new stairs only fill empty
+ * space and count as roof (so they are trimmed or kept along with the stair above).
+ */
+export function thickenOverhang(g: GenContext, roof: Set<number>, insideWalls: (x: number, z: number) => boolean): void {
+  for (const k of [...roof]) {
+    const id = g.out.hard.get(k);
+    if (!id) continue;
+    const st = registry.state(id);
+    if (!isStairs(st) || !st.includes('half=bottom')) continue;
+    const [x, y, z] = unpackKey(k);
+    if (insideWalls(x, z) || !g.isFree(x, y - 1, z)) continue;
+    const facing = /facing=(north|south|east|west)/.exec(st)?.[1] as Dir | undefined;
+    if (!facing) continue;
+    g.soft(x, y - 1, z, withProps(st, { facing: OPPOSITE[facing], half: 'top' }));
+    roof.add(packKey(x, y - 1, z));
   }
 }
 

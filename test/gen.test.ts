@@ -627,3 +627,21 @@ describe('chimney', () => {
     }
   });
 });
+
+describe('thick overhangs', () => {
+  it('puts an upside-down stair, facing the other way, under every overhanging roof stair', () => {
+    const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 8, z1: 6, overhang: 2, roofAxis: 'x' as const, details: 'plain' as const, chimney: false };
+    const { world } = build(h);
+    let checked = 0;
+    for (let x = -2; x <= 10; x++) for (let z = -2; z <= 8; z++) for (let y = 0; y < 20; y++) {
+      if (x >= 0 && x <= 8 && z >= 0 && z <= 6) continue;
+      const st = world.get(x, y, z);
+      if (!st || !isStairs(st) || !st.includes('half=bottom')) continue;
+      const below = world.get(x, y - 1, z)!;
+      expect(below, `${x},${y},${z}`).toBeTruthy();
+      expect(below).toContain('half=top');
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+});
