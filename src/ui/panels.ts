@@ -69,6 +69,7 @@ function topBar(app: App): HTMLElement {
     h('div', { class: 'group' }, undo, redo),
     h('div', { class: 'spacer' }),
     assets,
+    iconButton('walk', 'Walk around your build in first person (M)', () => app.walk(), 'Walk'),
     iconButton('palette', 'Edit block palettes', () => paletteDialog(app), 'Palettes'),
     h('button', { class: 'btn primary', onclick: () => exportDialog(app) }, svgIcon(ICONS.export, 16), 'Export'),
     iconButton('help', 'Controls', helpDialog),

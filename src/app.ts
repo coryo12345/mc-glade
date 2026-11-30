@@ -588,11 +588,13 @@ export class App {
     const c = this.view.canvas;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || this.view.walk.active) return;
       c.setPointerCapture(e.pointerId);
       this.pointerDown(e);
     });
-    c.addEventListener('pointermove', (e) => this.pointerMove(e));
+    c.addEventListener('pointermove', (e) => {
+      if (!this.view.walk.active) this.pointerMove(e);
+    });
     c.addEventListener('pointerup', (e) => {
       if (e.button !== 0) return;
       this.pointerUp();
@@ -880,7 +882,16 @@ export class App {
     this.emit('block');
   }
 
+  /** Walk around the build in first person (Minecraft controls). */
+  walk(): void {
+    this.drag = null;
+    this.lastPointer = null;
+    this.view.setCursor(null);
+    this.view.walk.toggle();
+  }
+
   private keyDown(e: KeyboardEvent): void {
+    if (this.view.walk.active) return;
     const target = e.target as HTMLElement;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
     if (document.querySelector('.modal-backdrop')) return;
@@ -907,6 +918,10 @@ export class App {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'm') {
+      this.walk();
+      return;
+    }
     if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
       this.view.keys.add(k);
       return;

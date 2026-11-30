@@ -56,6 +56,22 @@ new roof, details and set of attached features, keeping the footprint and palett
 removes shapes from the selection. A selected group moves together with its ◆ handle, and Delete,
 Ctrl+D, R, Shift+R, F and the palette picker apply to all of it.
 
+### Walk mode
+
+Press **M** (or **Walk** in the top bar) to explore your build in first person with Minecraft's
+camera and physics: the same walking, sprinting and sneaking speeds, jump height, gravity, half-block
+step-up and creative flight. Blocks have their real collision shapes: you step up slabs and stairs,
+can't jump fences, walk through open doors and gates, climb ladders and swim in ponds.
+
+| Key | Action |
+| --- | --- |
+| Mouse | Look (click the view to capture the mouse) |
+| W A S D | Move |
+| Space | Jump · double-tap to start/stop flying · rise while flying |
+| Shift | Sneak (won't walk off edges) · descend while flying |
+| W twice, or hold R | Sprint |
+| Esc | Release the mouse; Esc again (or M) goes back to building |
+
 ### Attached features
 
 The **Attach** tool adds features to houses and towers. Hover a wall to see an outline of where it

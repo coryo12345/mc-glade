@@ -8,6 +8,7 @@ import { lightOf } from '../mc/light';
 import { type Emitter, Effects } from './effects';
 import { Environment } from './environment';
 import { meshChunk, type MeshData } from './mesher';
+import { WalkMode } from './walk';
 
 export interface BlockHit {
   x: number;
@@ -96,6 +97,9 @@ export class View {
   private guideDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
   private grid: THREE.GridHelper;
   readonly keys = new Set<string>();
+  /** Overlays for editing (cursor, handles, selection, guides), hidden while walking. */
+  private overlays = new THREE.Group();
+  readonly walk: WalkMode;
   private lastTime = performance.now();
   private shadowKey = '';
   onFrame: (() => void) | null = null;
@@ -161,18 +165,20 @@ export class View {
     this.cursor = new THREE.LineSegments(box, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }));
     this.cursor.renderOrder = 10;
     this.cursor.visible = false;
-    this.scene.add(this.cursor);
+    this.overlays.add(this.cursor);
 
     this.selectionBox = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0xffd166));
     this.selectionBox.visible = false;
-    this.scene.add(this.selectionBox);
+    this.overlays.add(this.selectionBox);
     this.previewBox = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0x9ff0a0));
     this.previewBox.visible = false;
-    this.scene.add(this.previewBox);
+    this.overlays.add(this.previewBox);
 
     this.guide = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.6, gapSize: 0.35, depthTest: false, transparent: true }));
     this.guide.renderOrder = 11;
-    this.scene.add(this.guide, this.guideDots, this.handleGroup);
+    this.overlays.add(this.guide, this.guideDots, this.handleGroup);
+    this.scene.add(this.overlays);
+    this.walk = new WalkMode(this);
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
@@ -193,19 +199,27 @@ export class View {
 
   private tick() {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const raw = (now - this.lastTime) / 1000;
+    const dt = Math.min(0.05, raw);
     this.lastTime = now;
     this.clock += dt;
-    this.keyboardCamera(dt);
-    this.controls.update();
+    const walking = this.walk.active;
+    if (walking) this.walk.frame(Math.min(0.25, raw));
+    else {
+      this.keyboardCamera(dt);
+      this.controls.update();
+    }
     this.onFrame?.();
-    this.env.update(dt, this.camera, this.controls.target);
+    this.overlays.visible = !walking;
+    this.grid.visible = this.gridOn && !walking;
+    const focus = walking ? this.walk.focus : this.controls.target;
+    this.env.update(dt, this.camera, focus);
     this.placeSun();
     this.surface.uGlow.value = 0.12 + 1.5 * this.env.night;
     this.surface.uSnow.value = this.env.snowCover;
     this.surface.uWet.value = this.env.wetness;
     const scale = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.effects.update(this.clock, dt, this.env.night, this.env.day, this.controls.target, scale, 0.9);
+    this.effects.update(this.clock, dt, this.env.night, this.env.day, focus, scale, 0.9);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -540,8 +554,20 @@ export class View {
     }
   }
 
+  private gridOn = true;
+
   setGridVisible(v: boolean) {
+    this.gridOn = v;
     this.grid.visible = v;
+  }
+
+  get bakeryOrNull(): BlockBakery | null {
+    return this.bakery;
+  }
+
+  /** Height of the visible ground surface (blocks at y = -1 show through it). */
+  get groundY(): number {
+    return GROUND_Y;
   }
 
   /** Frame the camera on a bounding box. */
