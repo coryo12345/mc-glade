@@ -1,10 +1,10 @@
-// What a building's shell leaves free inside: which cells are walls, which are room air, and the
-// floor levels you can stand on. Worked out from the generated blocks themselves, so jettied
-// floors, attics under the roof and round tower floors all come out right.
+// What a building leaves free inside: which cells are walls, which are room air, and the floor
+// levels you can stand on. Worked out from the built world itself (after buildings are merged,
+// attached features opened up, and the interiors of buildings before this one placed), so
+// jettied floors, attics, bay windows, lean-tos, turrets and joined buildings all come out right.
 
 import { blockName } from '../../core/blockstate';
 import { packKey, registry, unpackKey } from '../../core/voxels';
-import type { ShapeOutput } from '../context';
 
 /** "x,z" key for a column. */
 export const ck = (x: number, z: number) => `${x},${z}`;
@@ -27,25 +27,41 @@ export interface Level {
 }
 
 export class Space {
-  /** Non-air blocks of the building's own parts. */
+  /** Blocks around the building (a copy: later changes to the world don't show up here). */
   private solid = new Map<number, number>();
-  private interior = new Set<number>();
-  /** Cells features open up (their interiors, cleared cells and doors). */
-  private open = new Set<number>();
 
-  constructor(main: ShapeOutput[], features: ShapeOutput[] = []) {
-    for (const out of main) {
-      for (const [k, id] of out.soft) if (id && !this.solid.has(k)) this.solid.set(k, id);
-      for (const [k, id] of out.hard) {
-        if (id) this.solid.set(k, id);
-        else if (this.solid.has(k) && !out.soft.has(k)) this.solid.delete(k);
-      }
-      for (const k of out.interior) this.interior.add(k);
-      for (const [k, id] of out.hard) if (id && /_door\[/.test(registry.state(id))) this.open.add(k);
+  /**
+   * @param blocks the world's blocks
+   * @param interior the cells inside this building (rooms, attic space, attached features) that
+   *   belong to it and no other building
+   */
+  constructor(
+    blocks: Map<number, number>,
+    private interior: Set<number>,
+  ) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let z1 = -Infinity;
+    for (const k of interior) {
+      const [x, y, z] = unpackKey(k);
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      z0 = Math.min(z0, z);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+      z1 = Math.max(z1, z);
     }
-    for (const out of features) {
-      for (const k of out.interior) this.open.add(k);
-      for (const [k, id] of out.hard) if (!id || /_door\[/.test(registry.state(id))) this.open.add(k);
+    for (let x = x0 - 2; x <= x1 + 2; x++) {
+      for (let z = z0 - 2; z <= z1 + 2; z++) {
+        for (let y = y0 - 2; y <= y1 + 2; y++) {
+          const k = packKey(x, y, z);
+          const id = blocks.get(k);
+          if (id) this.solid.set(k, id);
+        }
+      }
     }
   }
 
@@ -68,9 +84,18 @@ export class Space {
     return this.interior.has(k) && !this.solid.has(k);
   }
 
-  /** A doorway or a feature opening (porch door, bay window, balcony) at this cell. */
+  /** A way through: a door or gate, or empty space that isn't this building's (outdoors, or a room of a joined building). */
   isOpening(x: number, y: number, z: number): boolean {
-    return this.open.has(packKey(x, y, z));
+    const k = packKey(x, y, z);
+    const id = this.solid.get(k);
+    if (id) return /_door\[|_fence_gate\[/.test(registry.state(id)) && !/trapdoor/.test(registry.state(id));
+    return !this.interior.has(k);
+  }
+
+  /** A door or gate block here. */
+  isDoor(x: number, y: number, z: number): boolean {
+    const id = this.solid.get(packKey(x, y, z));
+    return !!id && /_door\[|_fence_gate\[/.test(registry.state(id)) && !/trapdoor/.test(registry.state(id));
   }
 
   /** A sturdy wall block (not glass, door or roof edge). */

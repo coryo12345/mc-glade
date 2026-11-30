@@ -4,12 +4,11 @@
 import { withProps } from '../../core/blockstate';
 import type { Palette } from '../../core/palette';
 import { packKey, registry } from '../../core/voxels';
-import type { ShapeOutput } from '../context';
 import { clamp, type HouseShape, type TowerShape } from '../shapes';
 import { furnishFloor, makeKit } from './furnish';
 import { type BuildingInfo, type ResolvedInterior, resolveInterior, rng } from './layout';
 import { normalizeInterior } from './plan';
-import { findLevels, Space, unck } from './space';
+import { findLevels, type Space, unck } from './space';
 
 export interface InteriorOutput {
   resolved: ResolvedInterior;
@@ -32,8 +31,7 @@ export function buildingInfo(s: HouseShape | TowerShape): BuildingInfo {
 }
 
 /** Levels and floor plans only (no blocks): what the interior editor shows. */
-export function planInterior(s: HouseShape | TowerShape, main: ShapeOutput[], features: ShapeOutput[]): { resolved: ResolvedInterior; space: Space } {
-  const space = new Space(main, features);
+export function planInterior(s: HouseShape | TowerShape, space: Space): { resolved: ResolvedInterior; space: Space } {
   const b = buildingInfo(s);
   const levels = findLevels(space, { kind: b.kind, floors: b.floors });
   const plan = normalizeInterior(s.interior);
@@ -41,8 +39,8 @@ export function planInterior(s: HouseShape | TowerShape, main: ShapeOutput[], fe
 }
 
 /** A building's interior; without a plan (or switched off) the floors are still worked out, but nothing is built. */
-export function genInterior(s: HouseShape | TowerShape, main: ShapeOutput[], features: ShapeOutput[], palette: Palette): InteriorOutput {
-  const { resolved, space } = planInterior(s, main, features);
+export function genInterior(s: HouseShape | TowerShape, space: Space, palette: Palette): InteriorOutput {
+  const { resolved } = planInterior(s, space);
   const out: InteriorOutput = { resolved, space, cut: [], replace: [], groups: [], furniture: [] };
   if (!s.interior?.enabled) return out;
   const plan = normalizeInterior(s.interior);
@@ -59,13 +57,14 @@ export function genInterior(s: HouseShape | TowerShape, main: ShapeOutput[], fea
       const [x, z] = unck(c);
       const h = f.level.head.get(c) ?? f.level.height;
       const door = f.doors.get(c);
-      const col: [number, number, number, string][] = [];
-      for (let dy = door ? 2 : 0; dy < h; dy++) col.push([x, y + dy, z, kit.wall(x, y + dy, z)]);
+      for (let dy = door ? 2 : 0; dy < h; dy++) group([[x, y + dy, z, kit.wall(x, y + dy, z)]]);
       if (door && !door.open) {
         const base = { facing: door.facing, hinge: rnd() < 0.5 ? 'left' : 'right', open: 'false', powered: 'false' };
-        col.push([x, y, z, withProps(kit.door, { ...base, half: 'lower' })], [x, y + 1, z, withProps(kit.door, { ...base, half: 'upper' })]);
+        group([
+          [x, y, z, withProps(kit.door, { ...base, half: 'lower' })],
+          [x, y + 1, z, withProps(kit.door, { ...base, half: 'upper' })],
+        ]);
       }
-      group(col);
     }
     // Doors the user put in the outside walls.
     for (const d of f.doors.values()) {

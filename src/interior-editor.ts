@@ -569,7 +569,7 @@ export class InteriorEditor {
     if (!up) return 'This is the top floor: stairs go up from the floor below';
     const old = new Set(keepOld ? f.up.flatMap((s) => [...s.lowerUsed]) : []);
     const below = new Set(f.down.flatMap((s) => [...s.upperUsed, ...s.upperKeep]));
-    return fitStair(spec, f.level, up.level, space, (c, upper) => (upper ? false : below.has(c) || old.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
+    return fitStair(spec, f.level, up.level, space, (c, upper) => (upper ? up.entrances.has(c) : below.has(c) || old.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
   }
 
   private placeStair(spec: StairSpec, keepOld: boolean): boolean {

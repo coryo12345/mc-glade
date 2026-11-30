@@ -179,10 +179,13 @@ export function fitStair(
       r.upperUsed.add(cells[i]);
       r.upperNoWalk.add(cells[i]);
     }
-    // Railings around the opening upstairs.
+    // Railings all round the opening upstairs (corners too: fences don't join diagonally).
     const railAt = new Set<string>();
-    for (let i = lo; i < R - 1; i++) for (const p of perp) railAt.add(step(cells[i], p));
-    if (lo > 0) railAt.add(cells[lo - 1]);
+    for (let i = lo; i < R - 1; i++) {
+      const [hx, hz] = unck(cells[i]);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (dx || dz) railAt.add(ck(hx + dx, hz + dz));
+    }
+    for (let i = lo; i < R; i++) railAt.delete(cells[i]);
     for (const c of railAt) {
       if (!upper.cells.has(c) || c === landing || r.upperUsed.has(c) || blocked(c, true)) continue;
       const [x, z] = unck(c);
@@ -493,7 +496,13 @@ export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: 
     }
   };
   // An entrance hall running in from the front door, with rooms either side.
-  const front = [...entrances][0];
+  // (From a real door, not an opening into a joined building.)
+  const front = [...entrances].find((c) =>
+    SIDES4.some((d) => {
+      const [x, z] = unck(step(c, d));
+      return space.isDoor(x, level.y, z);
+    }),
+  );
   if (front && kind === 'house' && rnd() < 0.5) {
     const [ex, ez] = unck(front);
     const alongZ = ez === b.z0 || ez === b.z1; // the door is in a north/south wall: the hall runs along z
@@ -642,13 +651,15 @@ const STAIR_ROOM_PREF: Partial<Record<RoomType, number>> = { hall: 3, living: 2,
 function autoStair(
   f: ResolvedFloor,
   upper: Level,
+  /** Cells upstairs that must stay clear (inside doorways). */
+  upperKeep: Set<string>,
   space: Space,
   b: BuildingInfo,
   rnd: () => number,
   prev: ResolvedStair | undefined,
 ): ResolvedStair | null {
   const lower = f.level;
-  const blocked = (c: string, up: boolean) => (up ? false : f.walls.has(c) || f.used.has(c) || f.keep.has(c) || f.doors.has(c));
+  const blocked = (c: string, up: boolean) => (up ? upperKeep.has(c) : f.walls.has(c) || f.used.has(c) || f.keep.has(c) || f.doors.has(c));
   const partition = (c: string) => f.walls.has(c) && !f.doors.has(c);
   const [ox, oz] = b.origin;
   const local = (x: number, z: number): [number, number] => [x - ox, z - oz];
@@ -667,7 +678,7 @@ function autoStair(
     const start = cont ? (prev.spec.start ?? 0) + (lower.y - (prev.steps[0]?.y ?? lower.y)) : Math.floor(rnd() * 8);
     // Carrying on from the spiral below: its top end is where this one starts.
     const mine = new Set(cont ? [...prev.upperUsed, ...prev.upperKeep] : []);
-    const spiralBlocked = (c: string, up: boolean) => (up ? false : f.walls.has(c) || f.doors.has(c) || ((f.used.has(c) || f.keep.has(c)) && !mine.has(c)));
+    const spiralBlocked = (c: string, up: boolean) => (up ? upperKeep.has(c) : f.walls.has(c) || f.doors.has(c) || ((f.used.has(c) || f.keep.has(c)) && !mine.has(c)));
     const r = fitStair({ kind: 'spiral', x: b.centre[0], z: b.centre[1], dir: 'north', start: ((start % 8) + 8) % 8 }, lower, upper, space, spiralBlocked, partition);
     if (typeof r !== 'string') return { ...r, spec: toLocal(r.spec) };
   }
@@ -822,7 +833,7 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
       if (fp.mode === 'custom') {
         for (const s of fp.stairs) {
           const ws: StairSpec = { ...s, x: s.x + ox, z: s.z + oz };
-          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? false : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
+          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? upper.entrances.has(c) : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
           if (typeof r === 'string') continue;
           r.spec = s;
           // Stairs win over walls the user painted across them.
@@ -844,7 +855,7 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
           }
         }
       } else {
-        const st = autoStair(f, upper.level, space, b, rnd, floors[lvl.index - 1]?.up[0]);
+        const st = autoStair(f, upper.level, upper.keep, space, b, rnd, floors[lvl.index - 1]?.up[0]);
         if (st) applyStairToFloors(st, f, upper);
       }
     }

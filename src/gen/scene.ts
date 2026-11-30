@@ -8,7 +8,8 @@ import { type Feature, generateFeature, isJettied } from './features';
 import { genHouse, jettyBrackets, jettyParts } from './house';
 import { genInterior, type InteriorOutput } from './interior';
 import type { ResolvedInterior } from './interior/layout';
-import type { Space } from './interior/space';
+import { Space } from './interior/space';
+import { hashString } from '../core/rng';
 import { genPath, genTree, genWall } from './nature';
 import type { Shape } from './shapes';
 import { genTower } from './tower';
@@ -160,20 +161,55 @@ function trimRoofEdges(
   }
 }
 
+/**
+ * A fingerprint of a building's surroundings: its cells and every block in and around them. An
+ * interior is only rebuilt when this (or its plan) changes.
+ */
+function surroundings(world: VoxelWorld, region: Set<number>): string {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  let h = 2166136261;
+  for (const k of region) {
+    const [x, y, z] = unpackKey(k);
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    z0 = Math.min(z0, z);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+    z1 = Math.max(z1, z);
+  }
+  for (let x = x0 - 2; x <= x1 + 2; x++) {
+    for (let z = z0 - 2; z <= z1 + 2; z++) {
+      for (let y = y0 - 2; y <= y1 + 2; y++) {
+        const k = packKey(x, y, z);
+        h = Math.imul(h ^ ((world.blocks.get(k) ?? 0) * 2 + (region.has(k) ? 1 : 0)), 16777619);
+        h ^= h >>> 13;
+      }
+    }
+  }
+  return `${x0},${y0},${z0},${x1},${y1},${z1},${region.size},${h >>> 0},${hashString(String(region.size))}`;
+}
+
 /** Composes shapes + manual edits into a world, caching per-shape generation. */
 export class SceneBuilder {
-  private cache = new Map<string, { key: string; parts: Part[]; ikey?: string; interior?: InteriorOutput | null }>();
+  private cache = new Map<string, { key: string; parts: Part[] }>();
+  /** Built interiors, by building, with the key of the plan and surroundings they were made for. */
+  private interiors = new Map<string, { key: string; out: InteriorOutput }>();
 
   constructor(public isSolid?: (state: string) => boolean) {}
 
   /** The resolved floors and rooms of a building's interior (from the last build), if it has one. */
   interiorOf(id: string): ResolvedInterior | null {
-    return this.cache.get(id)?.interior?.resolved ?? null;
+    return this.interiors.get(id)?.out.resolved ?? null;
   }
 
   /** The free space inside a building (to check stairs before placing them). */
   interiorSpace(id: string): Space | null {
-    return this.cache.get(id)?.interior?.space ?? null;
+    return this.interiors.get(id)?.out.space ?? null;
   }
 
   build(scene: SceneData, palettes: Map<string, Palette>): BuildResult {
@@ -196,15 +232,6 @@ export class SceneBuilder {
       if (!entry || entry.key !== key) {
         entry = { key, parts: generateParts(shape, palette) };
         this.cache.set(shape.id, entry);
-      }
-      if (shape.kind === 'house' || shape.kind === 'tower') {
-        const ikey = JSON.stringify(interior ?? null);
-        if (entry.ikey !== ikey || entry.interior === undefined) {
-          const main = entry.parts.filter((p) => !p.feature).map((p) => p.out);
-          const feats = entry.parts.filter((p) => p.feature).map((p) => p.out);
-          entry.interior = genInterior(shape, main, feats, palette);
-          entry.ikey = ikey;
-        }
       }
       for (const p of entry.parts) {
         const id = p.sub ? `${shape.id}~${p.sub}` : shape.id;
@@ -274,27 +301,46 @@ export class SceneBuilder {
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
     // Is the block now at this cell part of its owner's roof?
     const roofs = { has: (k: number) => partOut.get(owner.get(k) ?? '')?.roof.has(k) ?? false };
-    let opened = new Map<number, [number, string]>();
     if (inside.size) {
-      opened = this.openSharedWalls(world, owner, inside, roofs);
+      this.openSharedWalls(world, owner, inside, roofs);
       trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
     }
     const roof = new Set<number>();
     for (const k of world.blocks.keys()) if (roofs.has(k)) roof.add(k);
 
-    // Interiors: stair holes and doors in the building's own shell, then partitions and furniture
-    // wherever the space inside is still free.
+    // Interiors, worked out from the merged buildings as built: each cell inside belongs to the first
+    // building (in scene order) that encloses it, attached features included. Buildings are done one
+    // after another, each seeing the walls, doors and furniture of those before it.
+    const order = new Map(scene.shapes.map((s, i) => [s.id, i]));
+    const regions = new Map<string, Set<number>>();
+    for (const [k, c] of inside) {
+      let best: string | undefined;
+      for (const id of typeof c === 'string' ? [c] : c) {
+        const s = partShape.get(id) ?? id;
+        if (best === undefined || order.get(s)! < order.get(best)!) best = s;
+      }
+      if (best === undefined) continue;
+      let set = regions.get(best);
+      if (!set) regions.set(best, (set = new Set()));
+      set.add(k);
+    }
+    const withInterior = new Set<string>();
     for (const shape of scene.shapes) {
-      const io = this.cache.get(shape.id)?.interior;
-      if (!io) continue;
+      if (shape.kind !== 'house' && shape.kind !== 'tower') continue;
+      const region = regions.get(shape.id);
+      if (!region?.size) continue;
+      withInterior.add(shape.id);
+      const palette = palettes.get(shape.paletteId) ?? palettes.values().next().value ?? PRESET_PALETTES[0];
+      const key = JSON.stringify([shape, palette]) + '|' + surroundings(world, region);
+      let built = this.interiors.get(shape.id);
+      if (!built || built.key !== key) {
+        built = { key, out: genInterior(shape, new Space(world.blocks, region), palette) };
+        this.interiors.set(shape.id, built);
+      }
+      const io = built.out;
       const mine = (k: number) => {
         const o = owner.get(k);
         return o !== undefined && (partShape.get(o) ?? o) === shape.id;
-      };
-      const insideMine = (k: number) => {
-        const c = inside.get(k);
-        if (c === undefined) return false;
-        return (typeof c === 'string' ? [c] : c).some((id) => (partShape.get(id) ?? id) === shape.id);
       };
       for (const k of io.cut) {
         if (mine(k)) {
@@ -306,37 +352,18 @@ export class SceneBuilder {
         if (world.blocks.has(k) && !mine(k)) continue;
         world.blocks.set(k, id);
         owner.set(k, shape.id);
-        // A ladder on a wall that was opened into a joined building gets its wall back.
-        const lad = /^minecraft:ladder\[.*facing=(\w+)/.exec(registry.state(id));
-        if (lad && opened.size) {
-          const v = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[lad[1]] ?? [0, 0];
-          const w = k + v[0] * (packKey(1, 0, 0) - packKey(0, 0, 0)) + v[1] * (packKey(0, 0, 1) - packKey(0, 0, 0));
-          const was = opened.get(w);
-          if (was && !world.blocks.has(w)) {
-            world.blocks.set(w, was[0]);
-            owner.set(w, was[1]);
-            opened.delete(w);
-          }
-        }
       }
       const place = (grp: [number, number][]) => {
-        if (!grp.every(([k]) => !world.blocks.has(k) && insideMine(k))) return;
+        if (!grp.every(([k]) => !world.blocks.has(k) && region.has(k))) return;
         for (const [k, id] of grp) {
           world.blocks.set(k, id);
           owner.set(k, shape.id);
         }
       };
       for (const grp of io.groups) place(grp);
-      // Furniture never stands in front of a wall that was opened up into a joined building
-      // (each building furnished its rooms not knowing the wall would go). Rugs may.
-      const DXk = packKey(1, 0, 0) - packKey(0, 0, 0);
-      const DZk = packKey(0, 0, 1) - packKey(0, 0, 0);
-      const byOpening = (k: number) => [DXk, -DXk, DZk, -DZk].some((d) => opened.has(k + d) && !world.blocks.has(k + d));
-      for (const grp of io.furniture) {
-        if (opened.size && grp.some(([k, id]) => byOpening(k) && !/_carpet$/.test(registry.state(id)))) continue;
-        place(grp);
-      }
+      for (const grp of io.furniture) place(grp);
     }
+    for (const id of this.interiors.keys()) if (!withInterior.has(id)) this.interiors.delete(id);
 
     // Decorations that lost what held them up (a pot whose flower box gave way to another
     // building, a lantern whose post or beam did) are removed rather than left floating.
@@ -403,7 +430,7 @@ export class SceneBuilder {
    * floor or roof on only one side, and walls that touch open air sideways (where two round
    * towers meet) are left alone, so joining never punches a hole to the outside.
    */
-  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): Map<number, [number, string]> {
+  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): void {
     const solid = (k: number) => {
       const id = world.blocks.get(k);
       return id !== undefined && (this.isSolid ?? heuristicIsSolid)(registry.state(id));
@@ -444,10 +471,7 @@ export class SceneBuilder {
         if (thick) open.set(n2, fill);
       }
     }
-    // Cells opened up (and what was there, should something need the wall back).
-    const removed = new Map<number, [number, string]>();
     for (const [c, src] of open) {
-      if (src < 0 && world.blocks.has(c)) removed.set(c, [world.blocks.get(c)!, owner.get(c)!]);
       if (src >= 0) {
         world.blocks.set(c, world.blocks.get(src)!);
         owner.set(c, owner.get(src) ?? owner.get(c)!);
@@ -456,6 +480,5 @@ export class SceneBuilder {
         owner.delete(c);
       }
     }
-    return removed;
   }
 }
