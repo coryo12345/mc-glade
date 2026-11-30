@@ -95,8 +95,8 @@ into the roof, and a turret rises out of the eaves, whatever the building looks 
 - **Shed roofs** slope gently (half a block per row) up toward the side you choose.
 - **Paths** can get lamp posts every 8 blocks and grass and flowers along their edges.
 
-Every decoration is a real block that exports with the build. Chimney smoke, fireflies and window
-glow are visual only.
+Every decoration is a real block that exports with the build. Fireflies and window glow are visual
+only. Chimneys are topped with a lit campfire boxed in by open trapdoors, so they smoke in game too.
 
 Shapes stay **parametric**. Select one at any time to change its parameters or palette, or to reroll
 its random variation. Manual block edits are layered on top of shapes.

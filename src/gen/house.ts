@@ -293,8 +293,17 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
   if (s.chimney) {
     const cx = x1 - 1;
     const cz = z0 + 1;
-    for (let y = by; y <= roofPeak + 2; y++) g.set(cx, y, cz, g.role('foundation', cx, y, cz, F.foundation));
-    g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5, at: packKey(cx, roofPeak + 2, cz) });
+    const top = roofPeak + 2;
+    for (let y = by; y < top; y++) g.set(cx, y, cz, g.role('foundation', cx, y, cz, F.foundation));
+    // A lit campfire as the chimney pot (it gives real smoke in game), boxed in by open trapdoors
+    // standing against its four sides.
+    g.set(cx, top, cz, 'minecraft:campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]');
+    const trap = trapdoorFor(g.role('door', cx, top, cz, F.door));
+    for (const d of ['north', 'south', 'east', 'west'] as Dir[]) {
+      const v = DIR_VEC[d];
+      g.set(cx + v[0], top, cz + v[2], withProps(trap, { facing: d, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+    }
+    g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: top + 0.8, z: cz + 0.5, at: packKey(cx, top, cz) });
   }
   g.trace = null;
   for (const k of roofCells) g.out.roof.add(k);

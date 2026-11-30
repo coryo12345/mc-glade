@@ -609,3 +609,21 @@ describe('dormers on both slopes', () => {
     }
   });
 });
+
+describe('chimney', () => {
+  it('is topped by a lit campfire boxed in by open trapdoors', () => {
+    const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 8, z1: 6, chimney: true, details: 'plain' as const };
+    const { world } = build(h);
+    let top = -1;
+    for (let y = 0; y < 30; y++) if (world.get(7, y, 1)) top = y;
+    const st = world.get(7, top, 1)!;
+    expect(blockName(st)).toBe('minecraft:campfire');
+    expect(st).toContain('lit=true');
+    for (const [dx, dz, f] of [[0, -1, 'north'], [0, 1, 'south'], [1, 0, 'east'], [-1, 0, 'west']] as const) {
+      const t = world.get(7 + dx, top, 1 + dz)!;
+      expect(t, f).toMatch(/_trapdoor\[/);
+      expect(t).toContain(`facing=${f}`);
+      expect(t).toContain('open=true');
+    }
+  });
+});
