@@ -9,6 +9,7 @@ import {
   clamp,
   defaultsFor,
   getHandles,
+  type Handle,
   moveHandle,
   newId,
   type Pt,
@@ -41,10 +42,12 @@ export const TOOLS: { id: ToolId; label: string; key: string; letter: string; hi
 type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block' | 'environment';
 
 interface Drag {
-  kind: 'create' | 'handle' | 'erase';
+  kind: 'create' | 'handle' | 'erase' | 'group';
   shapeId?: string;
   handleId?: string;
   start?: Pt;
+  /** Group move: last ground cell under the pointer. */
+  at?: Pt;
   moved?: boolean;
   last?: string;
 }
@@ -56,6 +59,8 @@ export class App {
   activePaletteId: string;
   tool: ToolId = 'house';
   selectedId: string | null = null;
+  /** Several shapes selected at once (Ctrl+A, Shift+click). Empty unless two or more are. */
+  group = new Set<string>();
   /** Attached feature selected within the selected building. */
   selectedFeatureId: string | null = null;
   /** Feature the Attach tool places, and the parameters it starts with. */
@@ -234,6 +239,8 @@ export class App {
     this.scene = JSON.parse(json);
     this.committed = json;
     if (this.selectedId && !this.shape(this.selectedId)) this.select(null);
+    for (const id of this.group) if (!this.shape(id)) this.group.delete(id);
+    this.normalizeGroup();
     this.scheduleSave();
     this.invalidate();
     this.emit('selection');
@@ -283,10 +290,94 @@ export class App {
   }
 
   select(id: string | null, featureId: string | null = null): void {
-    if (this.selectedId === id && this.selectedFeatureId === featureId) return;
+    if (this.selectedId === id && this.selectedFeatureId === featureId && !this.group.size) return;
+    this.group.clear();
     this.selectedId = id;
     this.selectedFeatureId = id ? featureId : null;
     this.emit('selection');
+  }
+
+  /** Ids of everything selected: the group, or the single selected shape. */
+  get selectedIds(): string[] {
+    if (this.group.size) return [...this.group];
+    return this.selectedId ? [this.selectedId] : [];
+  }
+
+  /** Select every shape in the scene (Ctrl/Cmd+A). */
+  selectAll(): void {
+    this.finishDrawing();
+    const ids = this.scene.shapes.map((s) => s.id);
+    if (ids.length <= 1) return this.select(ids[0] ?? null);
+    this.selectedId = null;
+    this.selectedFeatureId = null;
+    this.group = new Set(ids);
+    this.emit('selection');
+  }
+
+  /** Add a shape to the selection, or take it out (Shift+click). */
+  toggleSelected(id: string): void {
+    const ids = new Set(this.selectedIds);
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    this.selectedId = null;
+    this.selectedFeatureId = null;
+    this.group = ids;
+    this.normalizeGroup();
+    this.emit('selection');
+  }
+
+  /** A group of one is just a normal selection. */
+  private normalizeGroup(): void {
+    if (this.group.size === 1) {
+      this.selectedId = [...this.group][0];
+      this.group.clear();
+    }
+  }
+
+  /** Remove every selected shape. */
+  deleteSelected(): void {
+    const ids = new Set(this.selectedIds);
+    if (!ids.size) return;
+    if (this.drawingId && ids.has(this.drawingId)) this.drawingId = null;
+    this.scene.shapes = this.scene.shapes.filter((s) => !ids.has(s.id));
+    this.select(null);
+    this.commit();
+  }
+
+  /** Set one parameter (palette, seed…) on every selected shape that has it, as one undo step. */
+  updateSelected(key: string, value: unknown | (() => unknown)): void {
+    for (const id of this.selectedIds) {
+      const s = this.shape(id) as unknown as Record<string, unknown> | undefined;
+      if (s && key in s) s[key] = typeof value === 'function' ? (value as () => unknown)() : value;
+    }
+    this.commit();
+    this.emit('selection');
+  }
+
+  /** Move every selected shape by (dx, dz). */
+  translateSelected(dx: number, dz: number): void {
+    if (!dx && !dz) return;
+    for (const id of this.selectedIds) {
+      const s = this.shape(id);
+      if (s) translateShape(s, dx, dz);
+    }
+    this.invalidate();
+  }
+
+  /** Bounds of all blocks belonging to any of these shapes. */
+  boundsOf(ids: string[]): Bounds | null {
+    const want = new Set(ids);
+    let b: Bounds | null = null;
+    for (const [k, owner] of this.owner) {
+      if (!want.has(owner)) continue;
+      const [x, y, z] = unpackKey(k);
+      if (!b) b = { min: [x, y, z], max: [x, y, z] };
+      else {
+        b.min = [Math.min(b.min[0], x), Math.min(b.min[1], y), Math.min(b.min[2], z)];
+        b.max = [Math.max(b.max[0], x), Math.max(b.max[1], y), Math.max(b.max[2], z)];
+      }
+    }
+    return b;
   }
 
   // ---- attached features ----------------------------------------------------------------------
@@ -361,15 +452,14 @@ export class App {
 
   /** New random seed for the selected shape. */
   reroll(): void {
-    const s = this.selected;
-    if (s) this.updateShapeParam(s, 'seed', Math.floor(Math.random() * 1e6));
+    this.updateSelected('seed', () => Math.floor(Math.random() * 1e6));
   }
 
   /** Random roof, details and attached features for the selected building. */
   shuffleSelected(): void {
-    const s = this.selected;
-    if (!s) return;
-    shuffleStyle(s);
+    const shapes = this.selectedIds.map((id) => this.shape(id)).filter((s): s is Shape => !!s);
+    if (!shapes.length) return;
+    for (const s of shapes) shuffleStyle(s);
     this.selectedFeatureId = null;
     this.commit();
     this.emit('selection');
@@ -400,15 +490,28 @@ export class App {
   }
 
   duplicateSelected(): void {
-    const s = this.selected;
-    if (!s) return;
-    const copy = JSON.parse(JSON.stringify(s)) as Shape;
-    copy.id = newId();
-    const b = this.shapeBounds(s.id);
-    translateShape(copy, b ? b.max[0] - b.min[0] + 3 : 6, 0);
-    this.scene.shapes.push(copy);
+    const ids = this.selectedIds;
+    if (!ids.length) return;
+    // Copies keep their arrangement and land just east of the originals.
+    const b = this.boundsOf(ids);
+    const dx = b ? b.max[0] - b.min[0] + 3 : 6;
+    const copies: string[] = [];
+    for (const id of ids) {
+      const s = this.shape(id);
+      if (!s) continue;
+      const copy = JSON.parse(JSON.stringify(s)) as Shape;
+      copy.id = newId();
+      translateShape(copy, dx, 0);
+      this.scene.shapes.push(copy);
+      copies.push(copy.id);
+    }
     this.commit();
-    this.select(copy.id);
+    if (copies.length === 1) this.select(copies[0]);
+    else {
+      this.select(null);
+      this.group = new Set(copies);
+      this.emit('selection');
+    }
   }
 
   moveShapeOrder(id: string, delta: number): void {
@@ -509,11 +612,20 @@ export class App {
         return;
       }
     }
+    // A selected group has one ◆ handle that moves everything.
+    if (this.group.size && this.view.pickHandle(e.clientX, e.clientY) === 'group') {
+      const cell = this.groundCell(e, this.groupBaseY());
+      if (cell) this.drag = { kind: 'group', at: cell };
+      return;
+    }
     switch (this.tool) {
       case 'select': {
         const hit = this.view.raycastBlock(...this.ndc(e));
         const k = hit && !hit.ground ? packKey(hit.x, hit.y, hit.z) : -1;
-        this.select(this.owner.get(k) ?? null, this.featureAt.get(k) ?? null);
+        const id = this.owner.get(k);
+        if (e.shiftKey) {
+          if (id) this.toggleSelected(id);
+        } else this.select(id ?? null, this.featureAt.get(k) ?? null);
         break;
       }
       case 'attach': {
@@ -616,6 +728,13 @@ export class App {
   private pointerMove(e: PointerEvent): void {
     this.lastPointer = e;
     const d = this.drag;
+    if (d?.kind === 'group') {
+      const cell = this.groundCell(e, this.groupBaseY());
+      if (!cell) return;
+      this.translateSelected(cell[0] - d.at![0], cell[1] - d.at![1]);
+      d.at = cell;
+      return;
+    }
     if (d?.kind === 'handle') {
       const s = this.shape(d.shapeId!);
       if (!s) return;
@@ -655,7 +774,7 @@ export class App {
         }
       }
     }
-    this.hoverHandle = this.selected && !this.drawingId ? this.view.pickHandle(e.clientX, e.clientY) : null;
+    this.hoverHandle = (this.selected || this.group.size) && !this.drawingId ? this.view.pickHandle(e.clientX, e.clientY) : null;
     this.view.canvas.style.cursor = this.hoverHandle ? 'grab' : 'default';
   }
 
@@ -772,6 +891,11 @@ export class App {
       this.duplicateSelected();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && k === 'a') {
+      e.preventDefault();
+      this.selectAll();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
       this.view.keys.add(k);
@@ -795,7 +919,7 @@ export class App {
       this.cycleFeatureKind(k === ']' ? 1 : -1);
       return;
     }
-    if (k === 'r' && this.selected) {
+    if (k === 'r' && this.selectedIds.length) {
       if (e.shiftKey) this.shuffleSelected();
       else this.reroll();
       return;
@@ -804,13 +928,15 @@ export class App {
       if (this.drawingId) this.finishDrawing();
       else if (this.selectedFeatureId) this.selectFeature(null);
       else this.select(null);
+    } else if ((k === 'delete' || k === 'backspace') && this.group.size) {
+      this.deleteSelected();
     } else if (k === 'enter') this.finishDrawing();
     else if ((k === 'delete' || k === 'backspace') && this.selectedId) {
       const host = this.selected as FeatureHost;
       if (this.selectedFeatureId && host.features?.some((f) => f.id === this.selectedFeatureId)) this.removeFeature(host, this.selectedFeatureId);
       else this.deleteShape(this.selectedId);
     }
-    else if (k === 'f') this.view.frameBounds(this.selectedId ? this.shapeBounds(this.selectedId) : this.world.bounds());
+    else if (k === 'f') this.view.frameBounds(this.selectedIds.length ? this.boundsOf(this.selectedIds) : this.world.bounds());
     else if (k === 'g') {
       this.settings.grid = !this.settings.grid;
       this.view.setGridVisible(this.settings.grid);
@@ -854,13 +980,18 @@ export class App {
   private updateOverlays(): void {
     this.updatePreview(this.lastPointer);
     const sel = this.selected;
-    const handles = sel && !this.drawingId ? getHandles(sel) : [];
-    const handleY = sel ? sel.baseY : 0;
-    const key = JSON.stringify([handles, handleY, this.hoverHandle, this.drag?.handleId]);
+    let handles = sel && !this.drawingId ? getHandles(sel) : [];
+    let handleY = sel ? sel.baseY : 0;
+    if (this.group.size) {
+      handles = [this.groupHandle()];
+      handleY = this.groupBaseY();
+    }
+    const dragging = this.drag?.kind === 'group' ? 'group' : this.drag?.handleId;
+    const key = JSON.stringify([handles, handleY, this.hoverHandle, dragging, [...this.group], this.world.size]);
     if (key !== this.overlayKey) {
       this.overlayKey = key;
-      this.view.setHandles(handles, handleY, this.drag?.handleId ?? this.hoverHandle);
-      this.view.setSelectionBounds(sel ? this.shapeBounds(sel.id) : null);
+      this.view.setHandles(handles, handleY, dragging ?? this.hoverHandle);
+      this.view.setSelectionBounds(this.selectedIds.length ? this.boundsOf(this.selectedIds) : null);
       const drawing = this.shape(this.drawingId) as Extract<Shape, { points: Pt[] }> | undefined;
       this.view.setGuide(drawing ? drawing.points : [], drawing ? drawing.baseY - 1 : 0);
     }
@@ -885,6 +1016,20 @@ export class App {
     const tpl = this.templates[this.tool as ShapeKind];
     const cell = tpl && this.groundCell(e, tpl.baseY);
     this.view.setCursor(cell ? [cell[0], tpl.baseY - 1, cell[1]] : null, 0xffffff);
+  }
+
+  /** The group's move handle: at the middle of the selected shapes' blocks, on the ground. */
+  private groupHandle(): Handle {
+    const b = this.boundsOf([...this.group]);
+    const x = b ? Math.round((b.min[0] + b.max[0]) / 2) : 0;
+    const z = b ? Math.round((b.min[2] + b.max[2]) / 2) : 0;
+    return { id: 'group', x, z, kind: 'move' };
+  }
+
+  private groupBaseY(): number {
+    let y = Infinity;
+    for (const id of this.group) y = Math.min(y, this.shape(id)?.baseY ?? Infinity);
+    return Number.isFinite(y) ? y : 0;
   }
 
   /** World block count and size for the status bar. */

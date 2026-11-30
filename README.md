@@ -52,6 +52,10 @@ Every tool has a number key and a letter key (shown on its button).
 With a building selected, **R** rerolls its random variation and **Shift+R** shuffles its style: a
 new roof, details and set of attached features, keeping the footprint and palette.
 
+**Ctrl/Cmd+A** selects everything, and **Shift+click** (in the view or the scene list) adds or
+removes shapes from the selection. A selected group moves together with its ◆ handle, and Delete,
+Ctrl+D, R, Shift+R, F and the palette picker apply to all of it.
+
 ### Attached features
 
 The **Attach** tool adds features to houses and towers. Hover a wall to see an outline of where it

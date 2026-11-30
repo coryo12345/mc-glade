@@ -373,6 +373,8 @@ export function helpDialog(): void {
     ['Shift+1 – 7', 'Porch, balcony, bay, dormer, lean-to, turret, gallery'],
     ['R / Shift+R', 'Reroll / shuffle the selected building'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+    ['Ctrl/Cmd+A', 'Select everything'],
+    ['Shift+click', 'Add to / remove from the selection'],
     ['Ctrl+D', 'Duplicate selection'],
     ['Delete', 'Delete selection (or the selected feature)'],
     ['Enter / Esc', 'Finish wall or path'],

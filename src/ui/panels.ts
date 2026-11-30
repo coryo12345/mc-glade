@@ -94,7 +94,8 @@ function toolBar(app: App): HTMLElement {
 function paletteSelect(app: App, value: string, onChange: (id: string) => void): HTMLElement {
   const sel = h(
     'select',
-    { onchange: () => onChange(sel.value) },
+    { onchange: () => sel.value && onChange(sel.value) },
+    app.palettes.some((p) => p.id === value) ? null : h('option', { value: '', disabled: true, selected: true }, 'Mixed — pick one for all'),
     app.palettes.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name)),
   );
   return h(
@@ -116,6 +117,10 @@ function sideBar(app: App): HTMLElement {
     renderCurrentBlock = null;
     const sel = app.selected;
     if (app.tool === 'attach') context.append(attachPanel(app));
+    if (app.group.size) {
+      context.append(groupPanel(app));
+      return;
+    }
     if (sel) {
       const building = sel.kind === 'house' || sel.kind === 'tower';
       context.append(
@@ -181,7 +186,11 @@ function sideBar(app: App): HTMLElement {
       list.append(
         h(
           'div',
-          { class: `layer${s.id === app.selectedId ? ' active' : ''}`, onclick: () => app.select(s.id) },
+          {
+            class: `layer${s.id === app.selectedId || app.group.has(s.id) ? ' active' : ''}`,
+            title: 'Click to select, Shift/Ctrl+click to add to the selection',
+            onclick: (e: MouseEvent) => (e.shiftKey || e.ctrlKey || e.metaKey ? app.toggleSelected(s.id) : app.select(s.id)),
+          },
           svgIcon(ICONS[s.kind], 16),
           h('span', { class: 'grow' }, KIND_LABEL[s.kind], h('span', { class: 'muted small' }, ` · ${pal?.name ?? '?'}`)),
           h('button', { class: 'icon-btn tiny', title: 'Bring forward (drawn later, wins overlaps)', onclick: (e: Event) => (e.stopPropagation(), app.moveShapeOrder(s.id, 1)) }, svgIcon(ICONS.up, 14)),
@@ -197,7 +206,7 @@ function sideBar(app: App): HTMLElement {
 
   let lastLayersKey = '';
   const maybeLayers = () => {
-    const key = JSON.stringify([app.scene.shapes.map((s) => [s.id, s.kind, s.paletteId]), app.selectedId, Object.keys(app.scene.edits).length]);
+    const key = JSON.stringify([app.scene.shapes.map((s) => [s.id, s.kind, s.paletteId]), app.selectedId, [...app.group], Object.keys(app.scene.edits).length]);
     if (key === lastLayersKey) return;
     lastLayersKey = key;
     renderLayers();
@@ -211,6 +220,31 @@ function sideBar(app: App): HTMLElement {
   renderContext();
   renderLayers();
   return h('aside', { class: 'sidebar panel' }, context, layers);
+}
+
+/** Several shapes selected: what they are, and actions that apply to all of them. */
+function groupPanel(app: App): HTMLElement {
+  const shapes = app.selectedIds.map((id) => app.shape(id)).filter((s): s is Shape => !!s);
+  const counts = new Map<ShapeKind, number>();
+  for (const s of shapes) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
+  const summary = [...counts].map(([k, n]) => `${n} ${KIND_LABEL[k].toLowerCase()}${n > 1 ? 's' : ''}`).join(', ');
+  const pals = new Set(shapes.map((s) => s.paletteId));
+  const buildings = shapes.some((s) => s.kind === 'house' || s.kind === 'tower');
+  return h(
+    'div',
+    null,
+    h('div', { class: 'section-head' }, h('h3', null, `${shapes.length} selected`), h('span', { class: 'muted small' }, 'Esc to clear')),
+    h('p', { class: 'muted small' }, summary + '. Drag the ◆ handle to move them together; Shift+click adds or removes shapes.'),
+    paletteSelect(app, pals.size === 1 ? [...pals][0] : '', (id) => app.updateSelected('paletteId', id)),
+    h(
+      'div',
+      { class: 'row actions' },
+      h('button', { class: 'btn small', title: 'New random variation for each (R)', onclick: () => app.reroll() }, svgIcon(ICONS.dice, 16), 'Reroll'),
+      buildings ? h('button', { class: 'btn small', title: 'Random style for each building (Shift+R)', onclick: () => app.shuffleSelected() }, svgIcon(ICONS.dice, 16), 'Shuffle') : null,
+      h('button', { class: 'btn small', title: 'Duplicate all (Ctrl+D)', onclick: () => app.duplicateSelected() }, svgIcon(ICONS.copy, 16), 'Copy'),
+      h('button', { class: 'btn small danger', title: 'Delete all (Del)', onclick: () => app.deleteSelected() }, svgIcon(ICONS.trash, 16), 'Delete'),
+    ),
+  );
 }
 
 /** Attach tool: which feature to place, and the size it starts with. */
