@@ -629,7 +629,7 @@ describe('chimney', () => {
 });
 
 describe('thick overhangs', () => {
-  it('puts an upside-down stair, facing the other way, under every overhanging roof stair', () => {
+  it('puts an upside-down stair, facing the other way, under overhanging roof stairs except the lowest', () => {
     const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 8, z1: 6, overhang: 2, roofAxis: 'x' as const, details: 'plain' as const, chimney: false };
     const { world } = build(h);
     let checked = 0;
@@ -637,10 +637,15 @@ describe('thick overhangs', () => {
       if (x >= 0 && x <= 8 && z >= 0 && z <= 6) continue;
       const st = world.get(x, y, z);
       if (!st || !isStairs(st) || !st.includes('half=bottom')) continue;
-      const below = world.get(x, y - 1, z)!;
-      expect(below, `${x},${y},${z}`).toBeTruthy();
-      expect(below).toContain('half=top');
-      checked++;
+      const f = /facing=(\w+)/.exec(st)![1];
+      const v = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[f as 'north']!;
+      const lowerStep = world.get(x - v[0], y - 1, z - v[1]);
+      const below = world.get(x, y - 1, z);
+      if (lowerStep && isStairs(lowerStep) && lowerStep.includes('half=bottom')) {
+        expect(below, `${x},${y},${z}`).toBeTruthy();
+        expect(below).toContain('half=top');
+        checked++;
+      } else expect(below?.includes('half=top') && isStairs(below), `eave ${x},${y},${z}`).toBeFalsy();
     }
     expect(checked).toBeGreaterThan(20);
   });
@@ -671,5 +676,40 @@ describe('decorations give way', () => {
     const { world } = build(h);
     const top = world.get(5, 4, 8)!;
     expect(/_slab|_stairs/.test(top), top).toBe(false);
+  });
+});
+
+describe('bay windows and flower boxes', () => {
+  const H = (o: Partial<HouseShape>) => ({ ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 3, x0: 0, z0: 0, x1: 10, z1: 6, floors: 2, weathering: 0, chimney: false, door: false, ...o }) as HouseShape;
+  it('corbels start one block back from the front of the bay', () => {
+    const { world } = build(H({ details: 'plain', features: [defaultFeature('bay', { side: 'south', at: 5, level: 2, width: 3, depth: 2 })] }));
+    // Bay floor at y=4 (first floor), front at z=8: nothing under the front row, a stair under z=7.
+    expect(world.get(5, 3, 8)).toBeUndefined();
+    expect(isStairs(world.get(5, 3, 7) ?? '')).toBe(true);
+    expect(world.get(5, 2, 7)).toBeUndefined();
+  });
+  it('a flower box and its pot are removed together', () => {
+    // A lush house has flower boxes under every window; a bay over one of them takes the space.
+    const base = H({ details: 'lush' });
+    const plain = build(base).world;
+    // An upper-floor bay three deep: its corbel steps down into the ground-floor flower boxes.
+    const res = build({ ...base, features: [defaultFeature('bay', { side: 'south', at: 3, level: 2, width: 3, depth: 3 })] });
+    let boxes = 0;
+    for (let x = -1; x <= 11; x++) for (let y = 0; y < 12; y++) for (let z = 6; z <= 9; z++) {
+      const st = res.world.get(x, y, z) ?? '';
+      const box = /trapdoor/.test(st) && st.includes('half=top') && st.includes('open=false');
+      if (box) {
+        boxes++;
+        expect(/potted_|flower_pot/.test(res.world.get(x, y + 1, z) ?? ''), `box without pot ${x},${y},${z}`).toBe(true);
+      }
+      if (/potted_|flower_pot/.test(st)) {
+        const under = res.world.get(x, y - 1, z) ?? '';
+        expect(/trapdoor/.test(under), `pot without box ${x},${y},${z}`).toBe(true);
+      }
+    }
+    // Some boxes remain away from the bay, and the bay did take the space of others.
+    expect(boxes).toBeGreaterThan(0);
+    const before = [...plain.blocks.values()].filter((id) => /trapdoor/.test(registry.state(id))).length;
+    expect(before).toBeGreaterThan(boxes);
   });
 });

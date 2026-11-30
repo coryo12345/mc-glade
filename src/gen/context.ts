@@ -28,6 +28,8 @@ export interface ShapeOutput {
    * meet, these never replace another part's blocks, and another part's blocks always replace them.
    */
   deco: Set<number>;
+  /** Decorations that only make sense together (a flower box and its pot): all or none survive. */
+  decoGroups: number[][];
 }
 
 const AXIS_BLOCK = /(_log|_wood|_stem|_hyphae|basalt|_pillar|hay_block|bone_block|chain)$/;
@@ -38,7 +40,7 @@ export function hasAxis(state: string): boolean {
 }
 
 export class GenContext {
-  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set(), roof: new Set(), deco: new Set() };
+  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set(), roof: new Set(), deco: new Set(), decoGroups: [] };
   /** Vertical extent [bottom, top] that gradient palettes are stretched over. */
   span: [number, number] | null = null;
   /** When set, every key written with `set` is recorded (used to keep roof cells out of interiors). */
@@ -58,6 +60,12 @@ export class GenContext {
   deco(x: number, y: number, z: number, state: string): void {
     this.set(x, y, z, state);
     this.out.deco.add(packKey(x, y, z));
+  }
+
+  /** Write decorations that stay or go together. */
+  decoGroup(blocks: [number, number, number, string][]): void {
+    for (const [x, y, z, st] of blocks) this.deco(x, y, z, st);
+    this.out.decoGroups.push(blocks.map(([x, y, z]) => packKey(x, y, z)));
   }
 
   /** Write only where nothing else (from this or earlier shapes) exists. */

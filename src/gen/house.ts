@@ -398,8 +398,8 @@ export function jettyBrackets(g: GenContext, s: HouseShape): void {
 }
 
 /**
- * Thicken a stair roof's overhang: under every roof stair standing outside the walls, an
- * upside-down stair facing the other way. Seen from below, the steps then join into a solid
+ * Thicken a stair roof's overhang: under every roof stair standing outside the walls (except the
+ * lowest one of each slope), an upside-down stair facing the other way. Seen from below, the steps then join into a solid
  * sloped underside instead of touching only at their corners. The new stairs only fill empty
  * space and count as roof (so they are trimmed or kept along with the stair above).
  */
@@ -413,6 +413,11 @@ export function thickenOverhang(g: GenContext, roof: Set<number>, insideWalls: (
     if (insideWalls(x, z) || !g.isFree(x, y - 1, z)) continue;
     const facing = /facing=(north|south|east|west)/.exec(st)?.[1] as Dir | undefined;
     if (!facing) continue;
+    // Only between two steps: the lowest stair of each slope (the eave) is left as it is.
+    const v = DIR_VEC[facing];
+    const lower = packKey(x - v[0], y - 1, z - v[2]);
+    const lowerId = roof.has(lower) ? g.out.hard.get(lower) : undefined;
+    if (!lowerId || !isStairs(registry.state(lowerId))) continue;
     g.soft(x, y - 1, z, withProps(st, { facing: OPPOSITE[facing], half: 'top' }));
     roof.add(packKey(x, y - 1, z));
   }
@@ -481,8 +486,11 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
           const [ox, oz] = out(...side.cells[i]);
           const shelfY = by + lo - 1;
           if (g.isFree(ox, shelfY, oz) && g.isFree(ox, shelfY + 1, oz)) {
-            g.deco(ox, shelfY, oz, withProps(trap, { facing: side.dir, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
-            g.deco(ox, shelfY + 1, oz, flowerAt(ox, oz, seed, POTTED));
+            // The shelf and its pot stay or go together.
+            g.decoGroup([
+              [ox, shelfY, oz, withProps(trap, { facing: side.dir, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' })],
+              [ox, shelfY + 1, oz, flowerAt(ox, oz, seed, POTTED)],
+            ]);
           }
         }
       }

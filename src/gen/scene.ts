@@ -267,6 +267,19 @@ export class SceneBuilder {
       }
     }
 
+    // Grouped decorations (a flower box and its pot): if any part was lost, remove the rest.
+    for (const { id, out } of outs) {
+      for (const grp of out.decoGroups) {
+        if (grp.every((k) => owner.get(k) === id)) continue;
+        for (const k of grp) {
+          if (owner.get(k) === id) {
+            world.blocks.delete(k);
+            owner.delete(k);
+          }
+        }
+      }
+    }
+
     // Effects tied to a block (lit windows, chimney smoke) disappear with it.
     const fx: Fx[] = [];
     for (const { id, out } of outs) for (const f of out.fx) if (!('at' in f) || f.at === undefined || owner.get(f.at) === id) fx.push(f);

@@ -580,8 +580,9 @@ function bay(g: GenContext, h: Host, f: Feature): boolean {
   }
   // Stepped corbels under a bay on an upper floor.
   if (L > 0) {
-    for (let k = 0; k < dp; k++) {
-      const d = dp - k;
+    // The first step starts one block in from the bay's front, so the corbel stays slim.
+    for (let k = 0; k < dp - 1; k++) {
+      const d = dp - 1 - k;
       for (let u = a; u < a + w; u++) {
         const [x, z] = P(fr, u, d);
         if (!hostHas(h, x, z, rect)) g.set(x, yb - 2 - k, z, stairs(g, x, yb - 2 - k, z, toward, 'top'));
@@ -650,8 +651,10 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
   if (wallRows === 2 && h.s.details !== 'plain') {
     for (let u = a + 1; u < a + w - 1; u++) {
       const [x, z] = P(fr, u, 1);
-      g.deco(x, yb, z, withProps(trap, { facing: f.side, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
-      g.deco(x, yb + 1, z, flowerAt(x, z, h.s.seed + u, POTTED));
+      g.decoGroup([
+        [x, yb, z, withProps(trap, { facing: f.side, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' })],
+        [x, yb + 1, z, flowerAt(x, z, h.s.seed + u, POTTED)],
+      ]);
     }
   }
   for (let u = a + 1; u < a + w - 1; u++) {
