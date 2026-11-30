@@ -776,6 +776,19 @@ function turret(g: GenContext, h: HouseHost, f: Feature): boolean {
   const span = g.span;
   // A turret starting on an upper floor has no stone plinth halfway up the house.
   genTower(ts, g, { hollow: true, plinth: L === 0, flag: f.flag !== false });
+  // The house's floors carry on through the turret (it would otherwise be a hollow shaft with a
+  // hole in every floor above its base), up to the floor of the attic at the eaves.
+  const inner = new Set(ringCells(r).map(([dx, dz]) => `${dx},${dz}`));
+  for (let L2 = L + 1; L2 <= storeys(h); L2++) {
+    const fy = storey(h, L2).floor;
+    if (fy >= baseY + ts.height - 2) break;
+    for (const [dx, dz] of diskCells(r)) {
+      if (inner.has(`${dx},${dz}`)) continue;
+      const x = cx + dx;
+      const z = cz + dz;
+      g.set(x, fy, z, g.role('floor', x, fy, z, 'minecraft:spruce_planks'));
+    }
+  }
   // Corbelling: an inverted cone of stairs under a turret that starts above the ground.
   if (L > 0) {
     g.span = span;

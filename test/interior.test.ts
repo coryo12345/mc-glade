@@ -205,19 +205,29 @@ describe('interiors', () => {
     expect(missingStairs).toBeLessThan(n * 0.05);
   });
 
-  it('keeps furniture out of the opening between joined buildings', () => {
-    let openings = 0;
+  it('keeps the opening between joined buildings walkable', () => {
+    const free = (w: VoxelWorld, x: number, z: number) => [0, 1].every((dy) => /^$|carpet|pressure_plate|_door\[|ladder|hanging=true/.test(w.get(x, dy, z) ?? ''));
     for (let seed = 1; seed <= 12; seed++) {
       const a = house({ id: 'a', x1: 8, z1: 6, floors: 1, seed });
       const b = house({ id: 'b', x0: 8, x1: 16, z1: 6, floors: 1, seed: seed + 50, door: false });
-      const { res } = build([a, b]);
-      for (let z = 1; z <= 5; z++) {
-        if (res.world.get(8, 0, z) || res.world.get(8, 1, z)) continue;
-        openings++;
-        for (const x of [7, 9]) expect(res.world.get(x, 0, z) ?? 'minecraft:air', `seed ${seed} at ${x},${z}`).toMatch(/air|carpet/);
+      const w = build([a, b]).res.world;
+      // Walk from the first house into the second through the knocked-through wall.
+      const start = [...Array(7).keys()].map((i) => [1 + i, 3]).find(([x, z]) => free(w, x, z))!;
+      const seen = new Set([start.join(',')]);
+      const q = [start];
+      let crossed = false;
+      while (q.length && !crossed) {
+        const [x, z] = q.pop()!;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [nx, nz] = [x + dx, z + dz];
+          if (nx < 1 || nx > 15 || nz < 1 || nz > 5 || seen.has(`${nx},${nz}`) || !free(w, nx, nz)) continue;
+          if (nx > 8) crossed = true;
+          seen.add(`${nx},${nz}`);
+          q.push([nx, nz]);
+        }
       }
+      expect(crossed, `seed ${seed}`).toBe(true);
     }
-    expect(openings).toBeGreaterThan(10);
   });
 
   it('places user doors in outside walls', () => {

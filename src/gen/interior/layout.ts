@@ -709,11 +709,66 @@ function autoStair(
     if (b.kind === 'house' && rnd() < 0.08) opts.push({ s: { kind: 'spiral', x, z, dir: 'north', start: Math.floor(rnd() * 8) }, score: rnd() + roomScore(c) - 0.2 });
   }
   opts.sort((a, b2) => b2.score - a.score);
+  // Best: stairs that leave every room (and the floor above) in one piece. Failing that, any.
+  let fallback: ResolvedStair | null = null;
   for (const o of opts.slice(0, 400)) {
     const r = tryFit(o.s);
-    if (typeof r !== 'string') return { ...r, spec: toLocal(r.spec) };
+    if (typeof r === 'string') continue;
+    if (!splits(r, f, upper, upperKeep)) return { ...r, spec: toLocal(r.spec) };
+    fallback ??= { ...r, spec: toLocal(r.spec) };
   }
-  return null;
+  return fallback;
+}
+
+/**
+ * Would these stairs cut the room they stand in, or the floor above, in two (or wall off a doorway
+ * or a stair end)?
+ */
+export function splits(r: ResolvedStair, f: ResolvedFloor, upper: Level, upperKeep: Set<string>): boolean {
+  const room = f.roomOf.get([...r.lowerUsed][0]);
+  const lowerCells = room === undefined ? [...f.level.cells] : f.rooms[room].cells;
+  const lowerBlocked = (c: string) => f.noWalk.has(c) || r.lowerNoWalk.has(c);
+  const lowerMust = [...f.keep, ...r.lowerKeep].filter((c) => lowerCells.includes(c));
+  const upperBlocked = (c: string) => r.upperNoWalk.has(c);
+  return !inOnePiece(lowerCells, lowerBlocked, lowerMust) || !inOnePiece([...upper.cells], upperBlocked, [...upperKeep, ...r.upperKeep].filter((c) => upper.cells.has(c)));
+}
+
+function freeLanding(st: ResolvedStair, f: ResolvedFloor): void {
+  const landing = [...st.upperKeep][0];
+  const room = landing === undefined ? undefined : f.roomOf.get(landing);
+  if (room === undefined) return;
+  const cells = f.rooms[room].cells;
+  const must = [...f.keep].filter((c) => f.rooms[room].set.has(c));
+  const [lx, lz] = unck(landing);
+  const rails = [...st.rails].sort((a, b) => Math.hypot(a[0] - lx, a[2] - lz) - Math.hypot(b[0] - lx, b[2] - lz));
+  while (!inOnePiece(cells, (c) => f.noWalk.has(c), must) && rails.length) {
+    const [x, , z] = rails.shift()!;
+    const c = ck(x, z);
+    st.rails = st.rails.filter((r) => r[0] !== x || r[2] !== z);
+    f.noWalk.delete(c);
+    f.used.delete(c);
+  }
+}
+
+/** All free cells joined up, and every `must` cell free and joined (or, if blocked, next to them). */
+function inOnePiece(cells: string[], blocked: (c: string) => boolean, must: string[]): boolean {
+  const set = new Set(cells);
+  const free = cells.filter((c) => !blocked(c));
+  if (!free.length) return true;
+  const seen = new Set([free[0]]);
+  const q = [free[0]];
+  while (q.length) {
+    const c = q.pop()!;
+    for (const d of SIDES4) {
+      const n = step(c, d);
+      if (set.has(n) && !seen.has(n) && !blocked(n)) {
+        seen.add(n);
+        q.push(n);
+      }
+    }
+  }
+  if (seen.size !== free.length) return false;
+  return must.every((c) => seen.has(c) || (blocked(c) && SIDES4.some((d) => seen.has(step(c, d)))));
 }
 
 function applyStairToFloors(st: ResolvedStair, lowerF: ResolvedFloor, upperF: ResolvedFloor | undefined): void {
@@ -806,6 +861,9 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
         f.keep.add(step(c, OPPOSITE[s.facing] as Side));
       }
     }
+    // Railings round stair openings that would shut the landing off from the rest of its room
+    // (a narrow room with the opening down the middle) come down, nearest the landing first.
+    for (const st of f.down) freeLanding(st, f);
     // Room types: labels first, then automatic.
     // A label under a wall drawn later still names the room next to it.
     const roomNear = (c: string): number | undefined => {
@@ -859,14 +917,24 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
         if (st) applyStairToFloors(st, f, upper);
       }
     }
-    // Doors so every room can be reached.
+    // Doors so every room can be reached from one starting room: inside the front door (or where
+    // the stairs come up). Every room must join up with it, so a back door never leaves the floor
+    // in two halves that only meet outside.
     const roots = new Set<number>();
-    const rootCells = lvl.index === 0 ? f.entrances : new Set([...f.keep].filter((c) => f.down.some((s) => s.upperKeep.has(c))));
-    for (const c of rootCells) {
+    const byDoor = [...f.entrances].filter((c) =>
+      SIDES4.some((d) => {
+        const [x, z] = unck(step(c, d));
+        return space.isDoor(x, lvl.y, z);
+      }),
+    );
+    const rootCells = lvl.index === 0 ? [...byDoor, ...f.entrances] : [...f.keep].filter((c) => f.down.some((s) => s.upperKeep.has(c)));
+    for (const c of [...rootCells, ...f.up.flatMap((s) => [...s.lowerKeep])]) {
       const r = f.roomOf.get(c);
-      if (r !== undefined) roots.add(r);
+      if (r !== undefined) {
+        roots.add(r);
+        break;
+      }
     }
-    if (!roots.size) for (const s of f.up) for (const c of s.lowerKeep) if (f.roomOf.has(c)) roots.add(f.roomOf.get(c)!);
     connect(f, roots, rnd, fp.mode === 'auto');
     for (const [c, d] of f.doors) {
       if (d.exterior) continue;

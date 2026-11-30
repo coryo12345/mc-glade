@@ -301,8 +301,9 @@ export class SceneBuilder {
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
     // Is the block now at this cell part of its owner's roof?
     const roofs = { has: (k: number) => partOut.get(owner.get(k) ?? '')?.roof.has(k) ?? false };
+    let opened: number[] = [];
     if (inside.size) {
-      this.openSharedWalls(world, owner, inside, roofs);
+      opened = this.openSharedWalls(world, owner, inside, roofs);
       trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
     }
     const roof = new Set<number>();
@@ -323,6 +324,28 @@ export class SceneBuilder {
       let set = regions.get(best);
       if (!set) regions.set(best, (set = new Set()));
       set.add(k);
+    }
+    // Walls knocked through between joined parts are floor now: they belong to the building on
+    // either side (the first one, for two buildings), so its rooms run through the opening.
+    const regionAt = (k: number) => {
+      for (const [id, set] of regions) if (set.has(k)) return id;
+      return undefined;
+    };
+    const DXo = packKey(1, 0, 0) - packKey(0, 0, 0);
+    const DZo = packKey(0, 0, 1) - packKey(0, 0, 0);
+    let pending = opened.filter((k) => !world.blocks.has(k));
+    for (let pass = 0; pass < 3 && pending.length; pass++) {
+      const next: number[] = [];
+      for (const k of pending) {
+        const ids = [DXo, -DXo, DZo, -DZo].map((d) => regionAt(k + d)).filter((id): id is string => id !== undefined);
+        if (!ids.length) {
+          next.push(k);
+          continue;
+        }
+        const best = ids.reduce((a, b) => (order.get(b)! < order.get(a)! ? b : a));
+        regions.get(best)!.add(k);
+      }
+      pending = next;
     }
     const withInterior = new Set<string>();
     for (const shape of scene.shapes) {
@@ -430,7 +453,8 @@ export class SceneBuilder {
    * floor or roof on only one side, and walls that touch open air sideways (where two round
    * towers meet) are left alone, so joining never punches a hole to the outside.
    */
-  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): void {
+  /** Returns the cells it emptied. */
+  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): number[] {
     const solid = (k: number) => {
       const id = world.blocks.get(k);
       return id !== undefined && (this.isSolid ?? heuristicIsSolid)(registry.state(id));
@@ -471,6 +495,7 @@ export class SceneBuilder {
         if (thick) open.set(n2, fill);
       }
     }
+    const emptied: number[] = [];
     for (const [c, src] of open) {
       if (src >= 0) {
         world.blocks.set(c, world.blocks.get(src)!);
@@ -478,7 +503,9 @@ export class SceneBuilder {
       } else {
         world.blocks.delete(c);
         owner.delete(c);
+        emptied.push(c);
       }
     }
+    return emptied;
   }
 }
