@@ -401,10 +401,6 @@ export class View {
     return this.world;
   }
 
-  /** The built world, cutaway or not. */
-  getFullWorld(): VoxelWorld {
-    return this.fullWorld;
-  }
 
   private dropChunk(key: string) {
     const meshes = this.chunks.get(key);

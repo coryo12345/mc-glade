@@ -73,14 +73,6 @@ export class Space {
     return this.open.has(packKey(x, y, z));
   }
 
-  /** Glass, bars or an opening: nothing tall should stand against it. */
-  isWindow(x: number, y: number, z: number): boolean {
-    if (this.isOpening(x, y, z)) return true;
-    const s = this.state(x, y, z);
-    if (!s) return !this.isRoom(x, y, z);
-    return /glass|_pane|_bars|_door$|trapdoor/.test(blockName(s));
-  }
-
   /** A sturdy wall block (not glass, door or roof edge). */
   isWall(x: number, y: number, z: number): boolean {
     const s = this.state(x, y, z);

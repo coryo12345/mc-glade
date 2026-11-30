@@ -205,6 +205,21 @@ describe('interiors', () => {
     expect(missingStairs).toBeLessThan(n * 0.05);
   });
 
+  it('keeps furniture out of the opening between joined buildings', () => {
+    let openings = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const a = house({ id: 'a', x1: 8, z1: 6, floors: 1, seed });
+      const b = house({ id: 'b', x0: 8, x1: 16, z1: 6, floors: 1, seed: seed + 50, door: false });
+      const { res } = build([a, b]);
+      for (let z = 1; z <= 5; z++) {
+        if (res.world.get(8, 0, z) || res.world.get(8, 1, z)) continue;
+        openings++;
+        for (const x of [7, 9]) expect(res.world.get(x, 0, z) ?? 'minecraft:air', `seed ${seed} at ${x},${z}`).toMatch(/air|carpet/);
+      }
+    }
+    expect(openings).toBeGreaterThan(10);
+  });
+
   it('places user doors in outside walls', () => {
     const s = house({ floors: 1 });
     s.interior = { enabled: true, density: 'cozy', floors: [{ mode: 'custom', seed: 1, walls: [], doors: [[0, 4]], rooms: [], stairs: [] }] };

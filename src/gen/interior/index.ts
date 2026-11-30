@@ -18,8 +18,10 @@ export interface InteriorOutput {
   cut: number[];
   /** Blocks that go in even over the building's own shell (stairs, outside doors). */
   replace: [number, number][];
-  /** Blocks placed only into free space inside the building, each group all or nothing. */
+  /** Partitions and doors: placed only into free space inside the building, each group all or nothing. */
   groups: [number, number][][];
+  /** Furniture, rugs and lamps, placed the same way. */
+  furniture: [number, number][][];
 }
 
 export function buildingInfo(s: HouseShape | TowerShape): BuildingInfo {
@@ -41,7 +43,7 @@ export function planInterior(s: HouseShape | TowerShape, main: ShapeOutput[], fe
 /** A building's interior; without a plan (or switched off) the floors are still worked out, but nothing is built. */
 export function genInterior(s: HouseShape | TowerShape, main: ShapeOutput[], features: ShapeOutput[], palette: Palette): InteriorOutput {
   const { resolved, space } = planInterior(s, main, features);
-  const out: InteriorOutput = { resolved, space, cut: [], replace: [], groups: [] };
+  const out: InteriorOutput = { resolved, space, cut: [], replace: [], groups: [], furniture: [] };
   if (!s.interior?.enabled) return out;
   const plan = normalizeInterior(s.interior);
   const kit = makeKit(palette, s.seed);
@@ -80,7 +82,7 @@ export function genInterior(s: HouseShape | TowerShape, main: ShapeOutput[], fea
       for (const [x, py, z] of st.posts) out.replace.push([packKey(x, py, z), id(kit.post)]);
       for (const [x, ry, z] of st.rails) out.replace.push([packKey(x, ry, z), id(kit.fence)]);
     }
-    for (const g of furnishFloor(f, space, kit, plan.density)) group(g);
+    for (const g of furnishFloor(f, space, kit, plan.density)) if (g.length) out.furniture.push(g.map(([x, gy, z, st]) => [packKey(x, gy, z), id(st)]));
   }
   return out;
 }

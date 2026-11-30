@@ -623,7 +623,10 @@ export class App {
       if (this.interior.active) this.interior.pointerUp();
       else this.pointerUp();
     });
-    c.addEventListener('pointercancel', () => this.pointerUp());
+    c.addEventListener('pointercancel', () => {
+      if (this.interior.active) this.interior.cancelDrag();
+      else this.pointerUp();
+    });
     c.addEventListener('pointerleave', () => {
       if (!this.drag) this.lastPointer = null;
     });
@@ -930,6 +933,11 @@ export class App {
     if ((e.ctrlKey || e.metaKey) && k === 'y') {
       e.preventDefault();
       this.redo();
+      return;
+    }
+    // Duplicating or selecting everything makes no sense inside a building.
+    if ((e.ctrlKey || e.metaKey) && (k === 'd' || k === 'a') && this.interior.active) {
+      e.preventDefault();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && k === 'd') {

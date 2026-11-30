@@ -274,8 +274,9 @@ export class SceneBuilder {
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
     // Is the block now at this cell part of its owner's roof?
     const roofs = { has: (k: number) => partOut.get(owner.get(k) ?? '')?.roof.has(k) ?? false };
+    let opened = new Map<number, [number, string]>();
     if (inside.size) {
-      this.openSharedWalls(world, owner, inside, roofs);
+      opened = this.openSharedWalls(world, owner, inside, roofs);
       trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
     }
     const roof = new Set<number>();
@@ -305,13 +306,35 @@ export class SceneBuilder {
         if (world.blocks.has(k) && !mine(k)) continue;
         world.blocks.set(k, id);
         owner.set(k, shape.id);
+        // A ladder on a wall that was opened into a joined building gets its wall back.
+        const lad = /^minecraft:ladder\[.*facing=(\w+)/.exec(registry.state(id));
+        if (lad && opened.size) {
+          const v = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[lad[1]] ?? [0, 0];
+          const w = k + v[0] * (packKey(1, 0, 0) - packKey(0, 0, 0)) + v[1] * (packKey(0, 0, 1) - packKey(0, 0, 0));
+          const was = opened.get(w);
+          if (was && !world.blocks.has(w)) {
+            world.blocks.set(w, was[0]);
+            owner.set(w, was[1]);
+            opened.delete(w);
+          }
+        }
       }
-      for (const grp of io.groups) {
-        if (!grp.every(([k]) => !world.blocks.has(k) && insideMine(k))) continue;
+      const place = (grp: [number, number][]) => {
+        if (!grp.every(([k]) => !world.blocks.has(k) && insideMine(k))) return;
         for (const [k, id] of grp) {
           world.blocks.set(k, id);
           owner.set(k, shape.id);
         }
+      };
+      for (const grp of io.groups) place(grp);
+      // Furniture never stands in front of a wall that was opened up into a joined building
+      // (each building furnished its rooms not knowing the wall would go). Rugs may.
+      const DXk = packKey(1, 0, 0) - packKey(0, 0, 0);
+      const DZk = packKey(0, 0, 1) - packKey(0, 0, 0);
+      const byOpening = (k: number) => [DXk, -DXk, DZk, -DZk].some((d) => opened.has(k + d) && !world.blocks.has(k + d));
+      for (const grp of io.furniture) {
+        if (opened.size && grp.some(([k, id]) => byOpening(k) && !/_carpet$/.test(registry.state(id)))) continue;
+        place(grp);
       }
     }
 
@@ -380,7 +403,7 @@ export class SceneBuilder {
    * floor or roof on only one side, and walls that touch open air sideways (where two round
    * towers meet) are left alone, so joining never punches a hole to the outside.
    */
-  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): void {
+  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): Map<number, [number, string]> {
     const solid = (k: number) => {
       const id = world.blocks.get(k);
       return id !== undefined && (this.isSolid ?? heuristicIsSolid)(registry.state(id));
@@ -421,7 +444,10 @@ export class SceneBuilder {
         if (thick) open.set(n2, fill);
       }
     }
+    // Cells opened up (and what was there, should something need the wall back).
+    const removed = new Map<number, [number, string]>();
     for (const [c, src] of open) {
+      if (src < 0 && world.blocks.has(c)) removed.set(c, [world.blocks.get(c)!, owner.get(c)!]);
       if (src >= 0) {
         world.blocks.set(c, world.blocks.get(src)!);
         owner.set(c, owner.get(src) ?? owner.get(c)!);
@@ -430,5 +456,6 @@ export class SceneBuilder {
         owner.delete(c);
       }
     }
+    return removed;
   }
 }

@@ -550,7 +550,7 @@ function doorSides(c: string, roomOf: Map<string, number>): { facing: Side; a: n
 export function exteriorDoor(c: string, level: Level, space: Space): Side | null {
   if (level.cells.has(c)) return null;
   const [x, z] = unck(c);
-  if (!space.isSolid(x, level.y, z) || !space.isSolid(x, level.y + 1, z)) return null;
+  if (!space.isSolid(x, level.y, z) || !space.isSolid(x, level.y + 1, z) || space.isOpening(x, level.y, z)) return null;
   for (const d of SIDES4) {
     const inside = step(c, d);
     const outside = step(c, OPPOSITE[d] as Side);
@@ -600,7 +600,11 @@ function connect(f: ResolvedFloor, roots: Set<number>, rnd: () => number, auto: 
     let best: { c: string; facing: Side; a: number; b: number } | null = null;
     let bestScore = -Infinity;
     for (const list of cands.values()) {
-      const usable = list.filter((e) => ok(e.a) !== ok(e.b) && !f.doors.has(e.c));
+      const usable = list.filter((e) => {
+        if (ok(e.a) === ok(e.b) || f.doors.has(e.c)) return false;
+        const p = clockwise(e.facing) as Side;
+        return !f.doors.has(step(e.c, p)) && !f.doors.has(step(e.c, OPPOSITE[p] as Side));
+      });
       if (!usable.length) continue;
       // Prefer the middle of the shared wall.
       const mid = usable[Math.floor(usable.length / 2)];
@@ -645,7 +649,7 @@ function autoStair(
 ): ResolvedStair | null {
   const lower = f.level;
   const blocked = (c: string, up: boolean) => (up ? false : f.walls.has(c) || f.used.has(c) || f.keep.has(c) || f.doors.has(c));
-  const partition = (c: string) => f.walls.has(c);
+  const partition = (c: string) => f.walls.has(c) && !f.doors.has(c);
   const [ox, oz] = b.origin;
   const local = (x: number, z: number): [number, number] => [x - ox, z - oz];
   const roomScore = (c: string) => {
@@ -818,7 +822,7 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
       if (fp.mode === 'custom') {
         for (const s of fp.stairs) {
           const ws: StairSpec = { ...s, x: s.x + ox, z: s.z + oz };
-          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? false : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c));
+          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? false : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
           if (typeof r === 'string') continue;
           r.spec = s;
           // Stairs win over walls the user painted across them.

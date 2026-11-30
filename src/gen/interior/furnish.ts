@@ -102,6 +102,8 @@ interface Builder extends Frame {
   surface(u: number, v: number, dy: number): void;
   /** Cells in front that must stay free (a chest's lid, a stove's front). */
   front(u: number, v: number): void;
+  /** This spot doesn't work after all. */
+  reject(): void;
   rnd: () => number;
 }
 
@@ -298,6 +300,9 @@ export class RoomFurnisher {
       },
       surface: (u, v, dy) => surfaces.push({ c: fr.at(u, v), dy }),
       front: (u, v) => fronts.push(fr.at(u, v)),
+      reject: () => {
+        bad = true;
+      },
     };
     p.build(b);
     if (bad || !blocks.length) return false;
@@ -701,7 +706,7 @@ function table(k: Kit, rf: RoomFurnisher, w: number, d: number, cloth: string | 
           if (b.opt(w, v, 0, chairAt(k, b.right))) chairs++;
         }
       }
-      if (chairs === 0) b.put(0, 0, 99, ''); // no chairs fit: reject (out of headroom)
+      if (chairs === 0) b.reject();
     },
   };
 }

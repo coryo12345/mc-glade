@@ -3,7 +3,8 @@
 
 import type { App } from './app';
 import type { Side } from './gen/features';
-import { exteriorDoor, fitStair, type ResolvedFloor, type ResolvedInterior, type Room, SIDES4, step } from './gen/interior/layout';
+import { buildingInfo } from './gen/interior';
+import { autoTypes, exteriorDoor, fitStair, type ResolvedFloor, type ResolvedInterior, type Room, SIDES4, step } from './gen/interior/layout';
 import { defaultInterior, type Density, type FloorPlan, type InteriorPlan, ROOM_INFO, ROOM_TYPES, type RoomType, type StairSpec } from './gen/interior/plan';
 import { ck, unck } from './gen/interior/space';
 import type { HouseShape, TowerShape } from './gen/shapes';
@@ -41,6 +42,7 @@ export class InteriorEditor {
   private saved: ReturnType<App['view']['saveCamera']> | null = null;
   private cutKey = '';
   private overlayKey = '';
+  private labelKey = '';
   private drag: Drag | null = null;
   private hover: [number, number] | null = null;
   private menu: HTMLElement | null = null;
@@ -103,6 +105,8 @@ export class InteriorEditor {
     this.saved = null;
     this.cutKey = '';
     this.overlayKey = '';
+    this.labelKey = '';
+    this.resolvedSeen = null;
     this.app.emit('interior');
   }
 
@@ -238,9 +242,29 @@ export class InteriorEditor {
     if (!f) return;
     // Marks for what's being drawn.
     const marks = this.previewCells(f);
-    const key = JSON.stringify([this.view, this.level, this.tool, f.rooms.map((rm) => [rm.type, rm.cells.length, rm.label]), marks, this.hover, this.app.world.size]);
+    const y = f.level.y;
+    // Rooms and labels change with the building; the cursor and marks with the mouse.
+    const roomKey = JSON.stringify([this.view, this.level, this.tool, f.rooms.map((rm) => [rm.type, rm.auto, rm.label, rm.cells[0], rm.cells.length])]);
+    const fresh = this.resolvedSeen !== r;
+    this.resolvedSeen = r;
+    if (roomKey !== this.labelKey || fresh) {
+      this.labelKey = roomKey;
+      this.updateRooms(f);
+    }
+    const key = JSON.stringify([marks, this.hover, this.tool, this.drag !== null]);
     if (key === this.overlayKey) return;
     this.overlayKey = key;
+    if (marks) v.setMarks(marks.cells, marks.height, marks.color);
+    else v.setMarks([]);
+    if (this.hover && this.tool !== 'look' && !this.drag) v.setCursor([this.hover[0], y, this.hover[1]], this.tool === 'erase' ? 0xff6b6b : 0x9ff0a0);
+    else v.setCursor(null);
+  }
+
+  private resolvedSeen: ResolvedInterior | null = null;
+
+  /** Room tiles (floor plan, or while editing) and the clickable room names. */
+  private updateRooms(f: ResolvedFloor): void {
+    const v = this.app.view;
     const y = f.level.y;
     // Coloured rooms in the floor plan.
     const tiles: { x: number; y: number; z: number; color: number }[] = [];
@@ -254,10 +278,6 @@ export class InteriorEditor {
       }
     }
     v.setTiles(tiles);
-    if (marks) v.setMarks(marks.cells, marks.height, marks.color);
-    else v.setMarks([]);
-    if (this.hover && this.tool !== 'look' && !this.drag) v.setCursor([this.hover[0], y, this.hover[1]], this.tool === 'erase' ? 0xff6b6b : 0x9ff0a0);
-    else v.setCursor(null);
     // Room names: click to change the room.
     const shown = [f];
     v.setLabels(
@@ -341,6 +361,12 @@ export class InteriorEditor {
         this.placeSpiral(f, c, e.shiftKey);
         break;
     }
+    this.overlayKey = '';
+  }
+
+  /** The pointer went away mid-drag: drop the drag without applying it. */
+  cancelDrag(): void {
+    this.drag = null;
     this.overlayKey = '';
   }
 
@@ -543,7 +569,7 @@ export class InteriorEditor {
     if (!up) return 'This is the top floor: stairs go up from the floor below';
     const old = new Set(keepOld ? f.up.flatMap((s) => [...s.lowerUsed]) : []);
     const below = new Set(f.down.flatMap((s) => [...s.upperUsed, ...s.upperKeep]));
-    return fitStair(spec, f.level, up.level, space, (c, upper) => (upper ? false : below.has(c) || old.has(c) || f.doors.has(c)), (c) => f.walls.has(c));
+    return fitStair(spec, f.level, up.level, space, (c, upper) => (upper ? false : below.has(c) || old.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
   }
 
   private placeStair(spec: StairSpec, keepOld: boolean): boolean {
@@ -602,10 +628,13 @@ export class InteriorEditor {
     const [x, z] = unck(c);
     const key = this.local(x, z).join(',');
     if (f.doors.has(c)) {
+      const before = f.doors.size;
       this.editFloor(this.level, (fp) => {
         fp.doors = fp.doors.filter((p) => p.join(',') !== key);
         fp.arches = (fp.arches ?? []).filter((p) => p.join(',') !== key);
       });
+      const after = this.floor?.doors.size ?? 0;
+      this.app.setStatus(after >= before ? 'Door removed. Every room keeps a way in, so another door was added: draw your own first to choose where' : 'Door removed');
       return;
     }
     // Stairs going up from here, or coming up from the floor below.
@@ -741,13 +770,24 @@ export class InteriorEditor {
   }
 
   setRoomType(level: number, room: Room, type: RoomType | null): void {
+    const r = this.resolved;
+    const s = this.shape;
+    if (!r || !s) return;
+    const f = r.floors[level];
+    // On a cleared floor "Automatic" means: let the generator name this room (only this one).
+    let pick = type;
+    if (!pick && f?.plan.bare) {
+      const rooms = f.rooms.map((rm) => ({ ...rm, auto: rm.id === room.id }));
+      autoTypes(rooms, buildingInfo(s), f.level, r.levels.length, Math.random, new Set());
+      pick = rooms[room.id].type;
+    }
     this.editFloor(level, (fp) => {
-      const o = this.resolved!.origin;
-      const inRoom = (l: { x: number; z: number }) => room.set.has(ck(l.x + o[0], l.z + o[1]));
-      fp.rooms = fp.rooms.filter((l) => !inRoom(l));
+      const o = r.origin;
+      // Labels in the room, or on a wall right next to it (they name the room beside them).
+      const near = (c: string) => room.set.has(c) || SIDES4.some((d) => room.set.has(step(c, d)) && !f.roomOf.has(c));
+      fp.rooms = fp.rooms.filter((l) => !near(ck(l.x + o[0], l.z + o[1])));
       const [lx, lz] = this.local(room.label[0], room.label[1]);
-      if (type) fp.rooms.push({ x: lx, z: lz, type });
-      else delete fp.bare;
+      if (pick) fp.rooms.push({ x: lx, z: lz, type: pick });
     });
   }
 
