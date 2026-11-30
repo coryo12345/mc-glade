@@ -2,7 +2,9 @@ import { blockName, isDoor, isSlab, isStairs, OPPOSITE, type Dir, withProps } fr
 import { normalizePalette, type Palette, PRESET_PALETTES } from './core/palette';
 import { type Bounds, packKey, unpackKey, VoxelWorld } from './core/voxels';
 import { DEFAULT_DATA_VERSION, exportLitematic, exportSponge } from './export/litematic';
+import { defaultFeature, type Feature, FEATURE_INFO, FEATURE_KINDS, featureBounds, type FeatureHost, type FeatureKind, featureProblem, placementAt, type Side } from './gen/features';
 import { SceneBuilder, type SceneData } from './gen/scene';
+import { shuffleStyle } from './gen/variation';
 import {
   clamp,
   defaultsFor,
@@ -20,18 +22,20 @@ import type { BlockBakery } from './mc/assets';
 import type { View } from './render/view';
 import { loadPalettes, loadScene, loadSettings, normalizeScene, type ProjectFile, saveScene, savePalettes, saveSettings, type Settings } from './storage';
 
-export type ToolId = 'select' | 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden' | 'block' | 'erase';
+export type ToolId = 'select' | 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden' | 'attach' | 'block' | 'erase';
 
-export const TOOLS: { id: ToolId; label: string; key: string; hint: string }[] = [
-  { id: 'select', label: 'Select', key: '1', hint: 'Click a building to select it. Drag the handles to reshape, ◆ to move. Del removes, Ctrl+D duplicates.' },
-  { id: 'house', label: 'House', key: '2', hint: 'Drag on the ground to lay out a house footprint. Click once for a default-sized house.' },
-  { id: 'tower', label: 'Tower', key: '3', hint: 'Click for the centre and drag outwards to set the radius.' },
-  { id: 'wall', label: 'Wall', key: '4', hint: 'Click to add wall corners. Double-click or Enter to finish, Esc to stop. Hold Shift to snap to 45°.' },
-  { id: 'path', label: 'Path', key: '5', hint: 'Click to add path points. Double-click or Enter to finish. Hold Shift to snap to 45°.' },
-  { id: 'tree', label: 'Tree', key: '6', hint: 'Click to plant a tree.' },
-  { id: 'garden', label: 'Garden', key: '7', hint: 'Click for the centre and drag outwards: meadows, flower beds, farms and ponds.' },
-  { id: 'block', label: 'Block', key: '8', hint: 'Click to place the chosen block. Shift+click erases, Alt+click picks a block.' },
-  { id: 'erase', label: 'Erase', key: '9', hint: 'Click or drag over blocks to remove them.' },
+/** `key` is the number-row shortcut, `letter` the mnemonic one. */
+export const TOOLS: { id: ToolId; label: string; key: string; letter: string; hint: string }[] = [
+  { id: 'select', label: 'Select', key: '1', letter: 'V', hint: 'Click a building to select it. Drag the handles to reshape, ◆ to move. Del removes, Ctrl+D duplicates, R rerolls, Shift+R shuffles the style.' },
+  { id: 'house', label: 'House', key: '2', letter: 'H', hint: 'Drag on the ground to lay out a house footprint. Click once for a default-sized house.' },
+  { id: 'tower', label: 'Tower', key: '3', letter: 'T', hint: 'Click for the centre and drag outwards to set the radius.' },
+  { id: 'wall', label: 'Wall', key: '4', letter: 'L', hint: 'Click to add wall corners. Double-click or Enter to finish, Esc to stop. Hold Shift to snap to 45°.' },
+  { id: 'path', label: 'Path', key: '5', letter: 'P', hint: 'Click to add path points. Double-click or Enter to finish. Hold Shift to snap to 45°.' },
+  { id: 'tree', label: 'Tree', key: '6', letter: 'O', hint: 'Click to plant a tree.' },
+  { id: 'garden', label: 'Garden', key: '7', letter: 'N', hint: 'Click for the centre and drag outwards: meadows, flower beds, farms and ponds.' },
+  { id: 'attach', label: 'Attach', key: '8', letter: 'C', hint: "Click a wall or roof to attach the chosen feature. Press C again (or Shift+1–7) to switch feature; drag a feature's green handle to slide it." },
+  { id: 'block', label: 'Block', key: '9', letter: 'B', hint: 'Click to place the chosen block. Shift+click erases, Alt+click picks a block.' },
+  { id: 'erase', label: 'Erase', key: '0', letter: 'X', hint: 'Click or drag over blocks to remove them.' },
 ];
 
 type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block' | 'environment';
@@ -52,6 +56,13 @@ export class App {
   activePaletteId: string;
   tool: ToolId = 'house';
   selectedId: string | null = null;
+  /** Attached feature selected within the selected building. */
+  selectedFeatureId: string | null = null;
+  /** Feature the Attach tool places, and the parameters it starts with. */
+  featureKind: FeatureKind = 'porch';
+  featureTemplates = Object.fromEntries(FEATURE_KINDS.map((k) => [k.id, defaultFeature(k.id)])) as Record<FeatureKind, Feature>;
+  /** packed key → attached feature id. */
+  featureAt = new Map<number, string>();
   blockState = 'minecraft:stone_bricks';
   /** Parameter templates for newly created shapes. */
   templates: Record<ShapeKind, Shape>;
@@ -175,6 +186,7 @@ export class App {
     const res = this.builder.build(this.scene, this.paletteMap);
     this.world = res.world;
     this.owner = res.owner;
+    this.featureAt = res.feature;
     this.shadowed = res.shadowed;
     this.view.setWorld(res.world);
     this.view.setFx(res.fx);
@@ -270,9 +282,96 @@ export class App {
     return this.shape(this.selectedId);
   }
 
-  select(id: string | null): void {
-    if (this.selectedId === id) return;
+  select(id: string | null, featureId: string | null = null): void {
+    if (this.selectedId === id && this.selectedFeatureId === featureId) return;
     this.selectedId = id;
+    this.selectedFeatureId = id ? featureId : null;
+    this.emit('selection');
+  }
+
+  // ---- attached features ----------------------------------------------------------------------
+
+  setFeatureKind(k: FeatureKind): void {
+    this.featureKind = k;
+    if (this.tool !== 'attach') this.setTool('attach');
+    else this.emit('tool');
+  }
+
+  cycleFeatureKind(delta: number): void {
+    const i = FEATURE_KINDS.findIndex((k) => k.id === this.featureKind);
+    this.setFeatureKind(FEATURE_KINDS[(i + delta + FEATURE_KINDS.length) % FEATURE_KINDS.length].id);
+  }
+
+  /** Building (house or tower) under a block, if any. */
+  private hostAt(x: number, y: number, z: number): FeatureHost | undefined {
+    const s = this.shape(this.owner.get(packKey(x, y, z)) ?? null);
+    return s && (s.kind === 'house' || s.kind === 'tower') ? s : undefined;
+  }
+
+  /** The feature the Attach tool would place for a hovered block. */
+  private featureFor(host: FeatureHost, hit: { x: number; y: number; z: number; normal: [number, number, number] }): Feature {
+    return { ...this.featureTemplates[this.featureKind], ...placementAt(host, this.featureKind, hit) };
+  }
+
+  /** Attach a feature. Without a position (from the sidebar) it goes on the front, centred. */
+  addFeature(host: FeatureHost, kind: FeatureKind, place: Partial<Feature> = {}): void {
+    const problem = featureProblem(host, kind);
+    if (problem) {
+      this.setStatus(problem);
+      return;
+    }
+    if (place.side === undefined) {
+      const lenOf = (sd: Side) => (host.kind === 'tower' ? 2 * host.radius + 1 : sd === 'north' || sd === 'south' ? Math.abs(host.x1 - host.x0) + 1 : Math.abs(host.z1 - host.z0) + 1);
+      let side: Side = host.kind === 'house' && host.door ? host.doorSide : 'south';
+      if (kind === 'dormer' && host.kind === 'house') {
+        const W = Math.abs(host.x1 - host.x0) + 1;
+        const D = Math.abs(host.z1 - host.z0) + 1;
+        const axis = host.roofAxis === 'auto' ? (W >= D ? 'x' : 'z') : host.roofAxis;
+        if (host.roof === 'gable') side = axis === 'x' ? (side === 'north' ? 'north' : 'south') : side === 'west' ? 'west' : 'east';
+      }
+      place = { side, at: Math.floor((lenOf(side) - 1) / 2), ...place };
+      if (kind === 'balcony' || kind === 'turret') place.level = 2;
+    }
+    const f: Feature = { ...this.featureTemplates[kind], ...place, kind, id: defaultFeature(kind).id };
+    host.features.push(f);
+    this.commit();
+    this.select(host.id, f.id);
+    this.emit('selection');
+  }
+
+  removeFeature(host: FeatureHost, id: string): void {
+    host.features = host.features.filter((f) => f.id !== id);
+    if (this.selectedFeatureId === id) this.selectedFeatureId = null;
+    this.commit();
+    this.emit('selection');
+  }
+
+  selectFeature(id: string | null): void {
+    if (this.selectedFeatureId === id) return;
+    this.selectedFeatureId = id;
+    this.emit('selection');
+  }
+
+  /** Change a feature parameter (on a building, or on the Attach tool's template). */
+  updateFeatureParam(host: FeatureHost | null, f: Feature, key: string, value: unknown, final = true): void {
+    (f as unknown as Record<string, unknown>)[key] = value;
+    if (final && host) this.commit();
+    this.invalidate();
+  }
+
+  /** New random seed for the selected shape. */
+  reroll(): void {
+    const s = this.selected;
+    if (s) this.updateShapeParam(s, 'seed', Math.floor(Math.random() * 1e6));
+  }
+
+  /** Random roof, details and attached features for the selected building. */
+  shuffleSelected(): void {
+    const s = this.selected;
+    if (!s) return;
+    shuffleStyle(s);
+    this.selectedFeatureId = null;
+    this.commit();
     this.emit('selection');
   }
 
@@ -413,8 +512,19 @@ export class App {
     switch (this.tool) {
       case 'select': {
         const hit = this.view.raycastBlock(...this.ndc(e));
-        const id = hit && !hit.ground ? this.owner.get(packKey(hit.x, hit.y, hit.z)) : undefined;
-        this.select(id ?? null);
+        const k = hit && !hit.ground ? packKey(hit.x, hit.y, hit.z) : -1;
+        this.select(this.owner.get(k) ?? null, this.featureAt.get(k) ?? null);
+        break;
+      }
+      case 'attach': {
+        const hit = this.view.raycastBlock(...this.ndc(e));
+        const host = hit && !hit.ground ? this.hostAt(hit.x, hit.y, hit.z) : undefined;
+        if (!hit || !host) {
+          this.setStatus(`Click a house or tower to attach a ${FEATURE_INFO[this.featureKind].label.toLowerCase()}`);
+          return;
+        }
+        const f = this.featureFor(host, hit);
+        this.addFeature(host, this.featureKind, { side: f.side, at: f.at, level: f.level, height: f.height });
         break;
       }
       case 'house':
@@ -667,17 +777,39 @@ export class App {
       this.view.keys.add(k);
       return;
     }
-    const tool = TOOLS.find((t) => t.key === e.key);
-    if (tool) {
-      this.setTool(tool.id);
+    // Shift+1–7 picks the feature for the Attach tool.
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (e.shiftKey && digit) {
+      const fk = FEATURE_KINDS[Number(digit[1]) - 1];
+      if (fk) this.setFeatureKind(fk.id);
       return;
     }
-    if (k === 'v') this.setTool('select');
-    else if (k === 'escape') {
+    const tool = TOOLS.find((t) => t.key === e.key || t.letter.toLowerCase() === k);
+    if (tool) {
+      // Pressing the Attach key again cycles through the features.
+      if (tool.id === 'attach' && this.tool === 'attach') this.cycleFeatureKind(e.shiftKey ? -1 : 1);
+      else this.setTool(tool.id);
+      return;
+    }
+    if (k === '[' || k === ']') {
+      this.cycleFeatureKind(k === ']' ? 1 : -1);
+      return;
+    }
+    if (k === 'r' && this.selected) {
+      if (e.shiftKey) this.shuffleSelected();
+      else this.reroll();
+      return;
+    }
+    if (k === 'escape') {
       if (this.drawingId) this.finishDrawing();
+      else if (this.selectedFeatureId) this.selectFeature(null);
       else this.select(null);
     } else if (k === 'enter') this.finishDrawing();
-    else if ((k === 'delete' || k === 'backspace') && this.selectedId) this.deleteShape(this.selectedId);
+    else if ((k === 'delete' || k === 'backspace') && this.selectedId) {
+      const host = this.selected as FeatureHost;
+      if (this.selectedFeatureId && host.features?.some((f) => f.id === this.selectedFeatureId)) this.removeFeature(host, this.selectedFeatureId);
+      else this.deleteShape(this.selectedId);
+    }
     else if (k === 'f') this.view.frameBounds(this.selectedId ? this.shapeBounds(this.selectedId) : this.world.bounds());
     else if (k === 'g') {
       this.settings.grid = !this.settings.grid;
@@ -689,8 +821,38 @@ export class App {
   // ---- overlays -------------------------------------------------------------------------------
 
   private overlayKey = '';
+  private previewKey = '';
+
+  /** Outline of the feature the Attach tool would place, or of the selected feature. */
+  private updatePreview(e: PointerEvent | null): void {
+    let host: FeatureHost | undefined;
+    let f: Feature | undefined;
+    let hovering = false;
+    if (this.tool === 'attach' && e && !this.drag) {
+      const hit = this.view.raycastBlock(...this.ndc(e));
+      host = hit && !hit.ground ? this.hostAt(hit.x, hit.y, hit.z) : undefined;
+      if (host && hit) {
+        f = this.featureFor(host, hit);
+        hovering = true;
+      }
+    }
+    if (!f && this.selectedFeatureId) {
+      host = this.selected as FeatureHost | undefined;
+      f = host?.features?.find((x) => x.id === this.selectedFeatureId);
+    }
+    const key = host && f ? JSON.stringify([host, f, hovering]) : '';
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+    if (!host || !f) return this.view.setPreviewBounds(null);
+    const pal = this.palette(host.paletteId) ?? this.palettes[0];
+    const b = pal ? featureBounds(host, f, pal) : null;
+    // Nothing can be built there (a dormer on a flat roof…): outline the building in red.
+    if (!b) return this.view.setPreviewBounds(hovering ? this.shapeBounds(host.id) : null, 0xff6b6b);
+    this.view.setPreviewBounds(b, hovering ? 0x9ff0a0 : 0x7cf0c0);
+  }
 
   private updateOverlays(): void {
+    this.updatePreview(this.lastPointer);
     const sel = this.selected;
     const handles = sel && !this.drawingId ? getHandles(sel) : [];
     const handleY = sel ? sel.baseY : 0;
@@ -708,6 +870,7 @@ export class App {
       this.view.setCursor(null);
       return;
     }
+    if (this.tool === 'attach') return this.view.setCursor(null);
     if (this.tool === 'block' || this.tool === 'erase' || this.tool === 'select') {
       const hit = this.view.raycastBlock(...this.ndc(e));
       if (!hit) return this.view.setCursor(null);

@@ -1,5 +1,6 @@
 import { type App, TOOLS } from '../app';
-import { KIND_LABEL, PARAMS, type Shape, type ShapeKind } from '../gen/shapes';
+import { FEATURE_INFO, FEATURE_KINDS, type FeatureHost, featureProblem, SIDES } from '../gen/features';
+import { KIND_LABEL, type ParamSpec, PARAMS, type Shape, type ShapeKind } from '../gen/shapes';
 import { downloadBlob, pickFiles, type ProjectFile, type Settings } from '../storage';
 import { assetsDialog, exportDialog, helpDialog, paletteDialog } from './dialogs';
 import { clear, h, ICONS, svgIcon } from './dom';
@@ -76,7 +77,13 @@ function topBar(app: App): HTMLElement {
 
 function toolBar(app: App): HTMLElement {
   const buttons = TOOLS.map((t) =>
-    h('button', { class: 'tool', title: `${t.label} (${t.key})`, 'data-tool': t.id, onclick: () => app.setTool(t.id) }, svgIcon(ICONS[t.id], 22), h('span', null, t.label)),
+    h(
+      'button',
+      { class: 'tool', title: `${t.label} (${t.key} or ${t.letter})`, 'data-tool': t.id, onclick: () => app.setTool(t.id) },
+      h('kbd', { class: 'tool-key' }, t.letter),
+      svgIcon(ICONS[t.id], 22),
+      h('span', null, t.label),
+    ),
   );
   const sync = () => buttons.forEach((b) => b.classList.toggle('active', b.dataset.tool === app.tool));
   app.on('tool', sync);
@@ -108,7 +115,9 @@ function sideBar(app: App): HTMLElement {
     clear(context);
     renderCurrentBlock = null;
     const sel = app.selected;
+    if (app.tool === 'attach') context.append(attachPanel(app));
     if (sel) {
+      const building = sel.kind === 'house' || sel.kind === 'tower';
       context.append(
         h('div', { class: 'section-head' }, h('h3', null, KIND_LABEL[sel.kind]), h('span', { class: 'muted small' }, 'selected')),
         paletteSelect(app, sel.paletteId, (id) => app.updateShapeParam(sel, 'paletteId', id)),
@@ -116,13 +125,16 @@ function sideBar(app: App): HTMLElement {
         h(
           'div',
           { class: 'row actions' },
-          h('button', { class: 'btn small', title: 'New random variation', onclick: () => app.updateShapeParam(sel, 'seed', Math.floor(Math.random() * 1e6)) }, svgIcon(ICONS.dice, 16), 'Reroll'),
+          h('button', { class: 'btn small', title: 'New random variation (R)', onclick: () => app.reroll() }, svgIcon(ICONS.dice, 16), 'Reroll'),
+          building ? h('button', { class: 'btn small', title: 'Random roof, details and features (Shift+R)', onclick: () => app.shuffleSelected() }, svgIcon(ICONS.dice, 16), 'Shuffle') : null,
           h('button', { class: 'btn small', title: 'Duplicate (Ctrl+D)', onclick: () => app.duplicateSelected() }, svgIcon(ICONS.copy, 16), 'Copy'),
           h('button', { class: 'btn small danger', title: 'Delete (Del)', onclick: () => app.deleteShape(sel.id) }, svgIcon(ICONS.trash, 16), 'Delete'),
         ),
+        building ? featureList(app, sel) : '',
       );
       return;
     }
+    if (app.tool === 'attach') return;
     if (app.tool === 'block') {
       const current = h('div', { class: 'current-block' });
       const renderCurrent = () => {
@@ -199,6 +211,83 @@ function sideBar(app: App): HTMLElement {
   renderContext();
   renderLayers();
   return h('aside', { class: 'sidebar panel' }, context, layers);
+}
+
+/** Attach tool: which feature to place, and the size it starts with. */
+function attachPanel(app: App): HTMLElement {
+  const kind = app.featureKind;
+  const tpl = app.featureTemplates[kind];
+  return h(
+    'div',
+    { class: 'attach-panel' },
+    h('div', { class: 'section-head' }, h('h3', null, 'Attach'), h('span', { class: 'muted small' }, 'C / [ ] to switch')),
+    h(
+      'div',
+      { class: 'feature-kinds' },
+      FEATURE_KINDS.map((k, i) =>
+        h(
+          'button',
+          { class: `feature-kind${k.id === kind ? ' active' : ''}`, title: `${k.hint} (Shift+${i + 1}) · ${k.hosts.join(' / ')}`, onclick: () => app.setFeatureKind(k.id) },
+          svgIcon(ICONS[k.id], 20),
+          h('span', null, k.label),
+          h('kbd', { class: 'tool-key' }, String(i + 1)),
+        ),
+      ),
+    ),
+    h('p', { class: 'muted small' }, `${FEATURE_INFO[kind].hint}. Click a ${FEATURE_INFO[kind].hosts.join(' or ')} to attach it.`),
+    paramEditor(FEATURE_INFO[kind].params, tpl as unknown as Record<string, unknown>, (k, v) => app.updateFeatureParam(null, tpl, k, v)),
+  );
+}
+
+const SIDE_SPEC: ParamSpec = { key: 'side', label: 'Wall', type: 'select', options: [...SIDES] };
+
+/** Features attached to the selected building: edit, remove, or add more. */
+function featureList(app: App, host: FeatureHost): HTMLElement {
+  const list = h('div', { class: 'feature-list' });
+  for (const f of host.features) {
+    const info = FEATURE_INFO[f.kind];
+    const active = f.id === app.selectedFeatureId;
+    const problem = featureProblem(host, f.kind);
+    list.append(
+      h(
+        'div',
+        { class: `feature-item${active ? ' active' : ''}` },
+        h(
+          'div',
+          { class: 'feature-head', onclick: () => app.selectFeature(active ? null : f.id) },
+          svgIcon(ICONS[f.kind], 16),
+          h('span', { class: 'grow' }, info.label, h('span', { class: 'muted small' }, problem ? ` · ${problem}` : ` · ${f.side}`)),
+          h('button', { class: 'icon-btn tiny', title: 'Remove (Del)', onclick: (e: Event) => (e.stopPropagation(), app.removeFeature(host, f.id)) }, svgIcon(ICONS.close, 14)),
+        ),
+        active
+          ? paramEditor(f.kind === 'gallery' ? [{ ...SIDE_SPEC, label: 'Door' }, ...info.params] : [SIDE_SPEC, ...info.params], f as unknown as Record<string, unknown>, (k, v, final) =>
+              app.updateFeatureParam(host, f, k, v, final),
+            )
+          : null,
+      ),
+    );
+  }
+  // Bring a feature picked in the 3D view into sight in the (scrolling) side bar.
+  requestAnimationFrame(() => list.querySelector('.feature-item.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  const addable = FEATURE_KINDS.filter((k) => k.hosts.includes(host.kind));
+  return h(
+    'div',
+    { class: 'features' },
+    h('div', { class: 'section-head' }, h('h3', null, 'Features'), h('span', { class: 'muted small' }, host.features.length ? 'drag the green handles to slide' : '')),
+    list,
+    h(
+      'div',
+      { class: 'feature-add' },
+      addable.map((k) =>
+        h(
+          'button',
+          { class: 'ghost small', title: featureProblem(host, k.id) ?? `Add a ${k.label.toLowerCase()}: ${k.hint}`, disabled: !!featureProblem(host, k.id), onclick: () => app.addFeature(host, k.id) },
+          svgIcon(ICONS[k.id], 14),
+          k.label,
+        ),
+      ),
+    ),
+  );
 }
 
 function shapeParams(app: App, target: Shape): HTMLElement {

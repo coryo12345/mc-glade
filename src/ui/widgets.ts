@@ -72,10 +72,24 @@ export function stateEditor(bakery: BlockBakery, state: string, onChange: (s: st
 
 /** `final` is false while a slider is still being dragged. */
 export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>, onChange: (key: string, value: unknown, final: boolean) => void): HTMLElement {
-  return h(
-    'div',
-    { class: 'params' },
-    specs.map((spec) => {
+  const box = h('div', { class: 'params' });
+  // Parameters that only apply to some settings (ridge direction for gable roofs…) come and go.
+  const conditional = specs.some((s) => s.show);
+  const change = (key: string, value: unknown, final: boolean) => {
+    onChange(key, value, final);
+    if (final && conditional) render();
+  };
+  const render = () => {
+    clear(box);
+    for (const spec of specs) if (!spec.show || spec.show(target)) box.appendChild(field(spec, target, change));
+  };
+  render();
+  return box;
+}
+
+function field(spec: ParamSpec, target: Record<string, unknown>, onChange: (key: string, value: unknown, final: boolean) => void): HTMLElement {
+  {
+    {
       const value = target[spec.key];
       if (spec.type === 'int') {
         const out = h('span', { class: 'value' }, String(value));
@@ -126,8 +140,8 @@ export function paramEditor(specs: ParamSpec[], target: Record<string, unknown>,
           ),
         ),
       );
-    }),
-  );
+    }
+  }
 }
 
 export function modal(title: string, body: Node, opts: { wide?: boolean; onClose?: () => void } = {}): { close: () => void; el: HTMLElement } {

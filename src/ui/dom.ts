@@ -79,5 +79,13 @@ export const ICONS: Record<string, string> = {
   fog: '<path d="M4 9h16M3 13h18M5 17h14"/>',
   play: '<path d="M8 5l11 7-11 7z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  attach: '<path d="M3 11l7-6 7 6"/><path d="M5 10v10h10V10"/><path d="M19 13v6M16 16h6"/>',
+  porch: '<path d="M3 10l7-6 7 6"/><path d="M5 9v11h10V9"/><path d="M15 12l6 2v6M21 20h-6"/>',
+  balcony: '<path d="M6 3h12v18H6z"/><path d="M3 13h18M4 13v4M8 13v4M12 13v4M16 13v4M20 13v4M3 17h18"/><path d="M10 6h4v5h-4z"/>',
+  bay: '<path d="M4 3v18M4 7h6l3 3v6l-3 3H4"/><path d="M8 10h3M8 15h3"/>',
+  dormer: '<path d="M2 18L12 6l10 12"/><path d="M9 14v-3l3-3 3 3v3z"/>',
+  leanTo: '<path d="M3 11l6-6 6 6"/><path d="M4 10v10h10V10"/><path d="M14 12l7 3v5h-7"/>',
+  turret: '<path d="M8 21V10h8v11"/><path d="M7 10l5-7 5 7z"/><path d="M11 21v-4h2v4"/>',
+  gallery: '<path d="M8 21V3h8v18"/><path d="M4 12h16M4 12v3M20 12v3M4 15h16"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.5-2.5 2-2.5 3.5M12 17h.01"/>',
 };

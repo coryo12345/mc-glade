@@ -4,9 +4,11 @@ import { PRESET_PALETTES } from '../src/core/palette';
 import { windowPositions } from '../src/gen/house';
 import { polylineCells } from '../src/gen/lines';
 import { SceneBuilder, emptyScene, type SceneData } from '../src/gen/scene';
-import { defaultsFor, getHandles, moveHandle, type HouseShape, type Shape } from '../src/gen/shapes';
+import { defaultsFor, getHandles, moveHandle, type HouseShape, type Shape, withDefaults } from '../src/gen/shapes';
+import { shuffleStyle } from '../src/gen/variation';
+import { defaultFeature, type Feature, FEATURE_KINDS, type FeatureKind, featureProblem, normalizeFeatures, placementAt } from '../src/gen/features';
 import { ringCells } from '../src/gen/tower';
-import { packKey } from '../src/core/voxels';
+import { packKey, registry, unpackKey } from '../src/core/voxels';
 
 const palettes = new Map(PRESET_PALETTES.map((p) => [p.id, p]));
 const pid = PRESET_PALETTES[0].id;
@@ -288,5 +290,131 @@ describe('merging buildings', () => {
     // House wall inside the tower, and tower wall inside the house, are both opened.
     expect(world.get(8, 1, 3)).toBeUndefined();
     expect(world.get(5, 1, 3)).toBeUndefined();
+  });
+});
+
+describe('attached features', () => {
+  const mk = (over: Partial<HouseShape> = {}): HouseShape => ({
+    ...(defaultsFor('house', pid) as HouseShape),
+    id: 'h',
+    seed: 5,
+    x0: 0,
+    z0: 0,
+    x1: 10,
+    z1: 6,
+    details: 'plain',
+    door: false,
+    chimney: false,
+    weathering: 0,
+    roofAxis: 'x',
+    ...over,
+  });
+  const feat = (kind: FeatureKind, over: Partial<Feature> = {}) => defaultFeature(kind, { side: 'south', at: 5, ...over });
+
+  it('every feature kind generates on a suitable host, and its blocks select the host', () => {
+    for (const k of FEATURE_KINDS) {
+      const host: Shape = k.hosts.includes('house')
+        ? mk({ floors: 2, features: [feat(k.id)] })
+        : ({ ...(defaultsFor('tower', pid) as Shape), id: 'h', cx: 0, cz: 0, radius: 3, height: 16, features: [feat(k.id)] } as Shape);
+      const plain = build({ ...host, features: [] } as Shape).world.size;
+      const res = build(host);
+      expect(res.world.size, k.id).not.toBe(plain);
+      expect(res.feature.size, k.id).toBeGreaterThan(0);
+      for (const [key] of res.feature) expect(res.owner.get(key)).toBe('h');
+    }
+  });
+
+  it('a bay window opens into the room behind it', () => {
+    const { world } = build(mk({ features: [feat('bay', { level: 1, width: 5 })] }));
+    // The house wall behind the bay is gone; the bay's front is glazed.
+    expect(world.get(5, 1, 6)).toBeUndefined();
+    expect(blockName(world.get(5, 1, 8)!)).toMatch(/pane|glass/);
+  });
+
+  it('a dormer cuts through the roof slope', () => {
+    const house = mk({ floors: 1, z1: 10 });
+    const before = build(house).world;
+    const { world } = build({ ...house, features: [feat('dormer')] });
+    // Roof stairs where the dormer's room is are removed, and it has a window at the wall line.
+    expect(before.get(5, 6, 9)).toBeTruthy();
+    expect(world.get(5, 6, 9)).toBeUndefined();
+    expect(blockName(world.get(5, 6, 10)!)).toMatch(/pane|glass/);
+  });
+
+  it('dormers are refused on flat roofs', () => {
+    expect(featureProblem(mk({ roof: 'flat' }), 'dormer')).toBeTruthy();
+    expect(build(mk({ roof: 'flat', features: [feat('dormer')] })).feature.size).toBe(0);
+  });
+
+  it('a balcony puts a door in the upper wall', () => {
+    const { world } = build(mk({ floors: 2, features: [feat('balcony', { level: 2 })] }));
+    const doors = [...world.blocks.values()].filter((id) => isDoor(registry.state(id)));
+    expect(doors.length).toBe(2);
+  });
+
+  it('features follow the house when it moves', () => {
+    const h = mk({ features: [feat('porch')] });
+    const a = build(h).feature.size;
+    const moved = JSON.parse(JSON.stringify(h)) as HouseShape;
+    moved.x0 += 20;
+    moved.x1 += 20;
+    const res = build(moved);
+    expect(res.feature.size).toBe(a);
+    for (const [k] of res.feature) expect(unpackKey(k)[0]).toBeGreaterThanOrEqual(19);
+  });
+
+  it('feature handles slide along walls and jump to the nearest side', () => {
+    const h = mk({ features: [feat('porch')] });
+    const handle = getHandles(h).find((x) => x.kind === 'feature')!;
+    expect(handle).toBeTruthy();
+    moveHandle(h, handle.id, -4, 3);
+    expect(h.features[0].side).toBe('west');
+    expect(h.features[0].at).toBe(3);
+  });
+
+  it('places a feature on the clicked wall', () => {
+    const h = mk({ floors: 2 });
+    expect(placementAt(h, 'porch', { x: 4, y: 1, z: 0, normal: [0, 0, -1] })).toMatchObject({ side: 'north', at: 4 });
+    expect(placementAt(h, 'balcony', { x: 10, y: 6, z: 3, normal: [1, 0, 0] })).toMatchObject({ side: 'east', at: 3, level: 2 });
+  });
+
+  it('jettied houses overhang the ground floor by a block', () => {
+    const { world } = build(mk({ floors: 2, jetty: true, roof: 'flat' }));
+    expect(world.get(-1, 1, 3)).toBeUndefined(); // ground floor keeps the footprint
+    expect(world.get(-1, 6, 3)).toBeTruthy(); // the upper floor sticks out
+    expect(world.get(0, 1, 3)).toBeTruthy();
+  });
+
+  it('shed roofs slope up toward the chosen side', () => {
+    const { world } = build(mk({ roof: 'shed', shedSide: 'north', overhang: 0 }));
+    const top = (z: number) => {
+      for (let y = 40; y > 0; y--) if (world.get(5, y, z)) return y;
+      return 0;
+    };
+    expect(top(0)).toBeGreaterThan(top(6));
+  });
+
+  it('old saves without features load with an empty list', () => {
+    const raw = { ...mk() } as Partial<HouseShape>;
+    delete raw.features;
+    delete raw.jetty;
+    const s = withDefaults(raw as Shape, pid) as HouseShape;
+    expect(s.features).toEqual([]);
+    expect(s.jetty).toBe(false);
+    expect(normalizeFeatures([{ kind: 'nope' }, { kind: 'porch', side: 'up' }], 'house')).toMatchObject([{ kind: 'porch', side: 'south' }]);
+  });
+});
+
+describe('shuffle style', () => {
+  it('keeps the footprint and only adds features that fit', () => {
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 40; i++) {
+      const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', x0: 0, z0: 0, x1: 10, z1: 7, floors: 1 + (i % 3) };
+      shuffleStyle(h, rnd);
+      expect([h.x0, h.z0, h.x1, h.z1]).toEqual([0, 0, 10, 7]);
+      for (const f of h.features) expect(featureProblem(h, f.kind)).toBeNull();
+      expect(() => build(h)).not.toThrow();
+    }
   });
 });

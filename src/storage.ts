@@ -7,6 +7,7 @@ const K_PALETTES = 'mcglade.palettes';
 const K_SETTINGS = 'mcglade.settings';
 /** Preset ids the user has already been given (new presets get added to saved palettes once). */
 const K_PRESETS_SEEN = 'mcglade.presetsSeen';
+const ORIGINAL_PRESETS = ['preset-oak-cottage', 'preset-stone-castle', 'preset-desert', 'preset-cherry', 'preset-nordic', 'preset-gothic', 'preset-brick-harbor'];
 
 export interface Settings {
   mcDir: string;
@@ -51,9 +52,22 @@ export function loadPalettes(): Palette[] {
       } catch {
         /* ignore */
       }
-      // Palettes saved before this key existed had the first seven presets (up to Brick Harbor).
-      seen ??= PRESET_PALETTES.slice(0, 7).map((p) => p.id);
-      for (const p of PRESET_PALETTES) if (!seen.includes(p.id) && !list.some((q) => q.id === p.id)) list.push(normalizePalette(JSON.parse(JSON.stringify(p))));
+      // Palettes saved before this key existed had the original seven presets.
+      seen ??= ORIGINAL_PRESETS;
+      PRESET_PALETTES.forEach((p, i) => {
+        if (seen!.includes(p.id) || list.some((q) => q.id === p.id)) return;
+        // Insert next to the preset it follows in the built-in order, so new presets near the
+        // top of the list also show up near the top of yours.
+        let at = 0;
+        for (let j = i - 1; j >= 0; j--) {
+          const k = list.findIndex((q) => q.id === PRESET_PALETTES[j].id);
+          if (k >= 0) {
+            at = k + 1;
+            break;
+          }
+        }
+        list.splice(at, 0, normalizePalette(JSON.parse(JSON.stringify(p))));
+      });
       markPresetsSeen();
       return list;
     }

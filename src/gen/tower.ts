@@ -25,7 +25,11 @@ export function ringCells(r: number): [number, number][] {
   );
 }
 
-export function genTower(s: TowerShape, g: GenContext): void {
+/**
+ * `hollow`: no interior floors and no clearing of the inside (for turrets built into another
+ * building, whose floors should stay).
+ */
+export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean } = {}): void {
   const r = clamp(s.radius, 1, 16);
   const h = clamp(s.height, 3, 96);
   const { cx, cz } = s;
@@ -43,7 +47,7 @@ export function genTower(s: TowerShape, g: GenContext): void {
     const x = cx + dx;
     const z = cz + dz;
     g.set(x, by - 1, z, g.role(ringSet.has(`${dx},${dz}`) ? 'foundation' : 'floor', x, by - 1, z, 'minecraft:cobblestone'));
-    if (!ringSet.has(`${dx},${dz}`)) {
+    if (!ringSet.has(`${dx},${dz}`) && !opts.hollow) {
       for (let y = by; y < by + h; y++) {
         if ((y - by) % 6 === 5 && y < by + h - 2) g.set(x, y, z, g.role('floor', x, y, z, 'minecraft:spruce_planks'));
         else g.clear(x, y, z);

@@ -144,3 +144,25 @@ describe('normalizePalette weights', () => {
     expect(p.roles.wall.map((b) => b.weight)).toEqual([0, 1]);
   });
 });
+
+describe('preset upgrades', () => {
+  it('adds new presets next to their neighbours, but not deleted ones', async () => {
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    };
+    const { loadPalettes } = await import('../src/storage');
+    const ids = PRESET_PALETTES.map((p) => p.id);
+    // A user from before the medieval presets, who deleted Desert Sandstone and added their own.
+    const old = PRESET_PALETTES.filter((p) => !p.id.match(/market|cobble-spruce|burgher|thatch|tuff|royal|desert/));
+    store.set('mcglade.palettes', JSON.stringify([...old, { ...PRESET_PALETTES[0], id: 'mine', name: 'Mine' }]));
+    store.set('mcglade.presetsSeen', JSON.stringify(ids.filter((id) => !id.match(/market|cobble-spruce|burgher|thatch|tuff|royal/))));
+    const list = loadPalettes().map((p) => p.id);
+    expect(list.slice(0, 8)).toEqual(ids.slice(0, 8));
+    expect(list).not.toContain('preset-desert');
+    expect(list[list.length - 1]).toBe('mine');
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+});

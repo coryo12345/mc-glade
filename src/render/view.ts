@@ -89,6 +89,7 @@ export class View {
   private handleMeshes = new Map<string, THREE.Mesh>();
   private handleData: { h: Handle; y: number }[] = [];
   private selectionBox: THREE.Box3Helper;
+  private previewBox: THREE.Box3Helper;
   private guide: THREE.Line;
   private guideDots = new THREE.Group();
   private guideDotGeo = new THREE.SphereGeometry(0.22, 10, 8);
@@ -165,6 +166,9 @@ export class View {
     this.selectionBox = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0xffd166));
     this.selectionBox.visible = false;
     this.scene.add(this.selectionBox);
+    this.previewBox = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0x9ff0a0));
+    this.previewBox.visible = false;
+    this.scene.add(this.previewBox);
 
     this.guide = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.6, gapSize: 0.35, depthTest: false, transparent: true }));
     this.guide.renderOrder = 11;
@@ -488,7 +492,7 @@ export class View {
         this.handleMeshes.set(h.id, m);
         this.handleGroup.add(m);
       }
-      const color = h.id === hover ? 0xfff3a0 : h.kind === 'move' ? 0x7cc6ff : h.kind === 'radius' ? 0xff9f7c : 0xffffff;
+      const color = h.id === hover ? 0xfff3a0 : h.kind === 'move' ? 0x7cc6ff : h.kind === 'radius' ? 0xff9f7c : h.kind === 'feature' ? 0x7cf0a0 : 0xffffff;
       (m.material as THREE.MeshBasicMaterial).color.set(color);
       m.position.set(h.x + 0.5, y + 0.5, h.z + 0.5);
       m.scale.setScalar(h.id === hover ? 1.3 : 1);
@@ -500,6 +504,16 @@ export class View {
         (m.material as THREE.Material).dispose();
         this.handleMeshes.delete(id);
       }
+    }
+  }
+
+  /** Outline for a feature about to be attached (or the selected feature). */
+  setPreviewBounds(b: Bounds | null, color = 0x9ff0a0) {
+    this.previewBox.visible = !!b;
+    if (b) {
+      this.previewBox.box.min.set(b.min[0] - 0.08, b.min[1] - 0.08, b.min[2] - 0.08);
+      this.previewBox.box.max.set(b.max[0] + 1.08, b.max[1] + 1.08, b.max[2] + 1.08);
+      (this.previewBox.material as THREE.LineBasicMaterial).color.set(color);
     }
   }
 

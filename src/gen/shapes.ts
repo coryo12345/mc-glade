@@ -1,6 +1,8 @@
 // Parametric "shapes" — the Tiny Glade-style building blocks of a scene. Each shape is pure data;
 // generators turn it into voxels. Shapes stay editable after placement.
 
+import { type Feature, featureAnchor, normalizeFeatures, slideFeature } from './features';
+
 export type ShapeKind = 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden';
 export const SHAPE_KINDS: ShapeKind[] = ['house', 'tower', 'wall', 'path', 'tree', 'garden'];
 export type Pt = [number, number];
@@ -21,8 +23,12 @@ export interface HouseShape extends ShapeBase {
   z1: number;
   floors: number;
   floorHeight: number;
-  roof: 'gable' | 'hip' | 'flat' | 'none';
+  roof: 'gable' | 'hip' | 'shed' | 'flat' | 'none';
   roofAxis: 'auto' | 'x' | 'z';
+  /** Shed roofs: the side the roof slopes up toward. */
+  shedSide: 'north' | 'south' | 'east' | 'west';
+  /** Upper floors overhang the ground floor by a block (a timber-frame jetty). */
+  jetty: boolean;
   overhang: number;
   windowSpacing: number;
   pillars: boolean;
@@ -34,6 +40,8 @@ export interface HouseShape extends ShapeBase {
   details: 'plain' | 'cozy' | 'lush';
   /** 0–3: mossy/cracked blocks and hanging vines. */
   weathering: number;
+  /** Porches, balconies, dormers… attached to the walls. */
+  features: Feature[];
 }
 
 export interface TowerShape extends ShapeBase {
@@ -49,6 +57,7 @@ export interface TowerShape extends ShapeBase {
   /** Flag on top and lanterns by the door. */
   details: boolean;
   weathering: number;
+  features: Feature[];
 }
 
 export interface WallShape extends ShapeBase {
@@ -102,12 +111,12 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
   switch (kind) {
     case 'house':
       return {
-        ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto',
-        overhang: 1, windowSpacing: 3, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
-        details: 'cozy', weathering: 0,
+        ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto', shedSide: 'north',
+        jetty: false, overhang: 1, windowSpacing: 3, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
+        details: 'cozy', weathering: 0, features: [],
       };
     case 'tower':
-      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true, details: true, weathering: 1 };
+      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true, details: true, weathering: 1, features: [] };
     case 'wall':
       return { ...base, kind, points: [], height: 4, thickness: 1, style: 'stone', crenellations: true, posts: true, weathering: 1 };
     case 'path':
@@ -122,28 +131,34 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
 /** Fill in parameters missing from shapes saved by older versions (or hand-edited files). */
 export function withDefaults(s: Shape, fallbackPaletteId: string): Shape {
   const d = defaultsFor(s.kind, s.paletteId ?? fallbackPaletteId);
-  return { ...d, ...s } as Shape;
+  const out = { ...d, ...s } as Shape;
+  if (out.kind === 'house' || out.kind === 'tower') out.features = normalizeFeatures(out.features, out.kind);
+  return out;
 }
 
 // ---- Parameter specs drive the generic property editor -------------------------------------
 
-export type ParamSpec =
+/** `show`: only offer the parameter when it applies (e.g. ridge direction for gable roofs). */
+export type ParamSpec = (
   | { key: string; label: string; type: 'int'; min: number; max: number }
   | { key: string; label: string; type: 'bool' }
-  | { key: string; label: string; type: 'select'; options: string[] };
+  | { key: string; label: string; type: 'select'; options: string[] }
+) & { show?: (target: Record<string, unknown>) => boolean };
 
 export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
   house: [
     { key: 'floors', label: 'Floors', type: 'int', min: 1, max: 6 },
     { key: 'floorHeight', label: 'Floor height', type: 'int', min: 3, max: 8 },
-    { key: 'roof', label: 'Roof', type: 'select', options: ['gable', 'hip', 'flat', 'none'] },
-    { key: 'roofAxis', label: 'Ridge direction', type: 'select', options: ['auto', 'x', 'z'] },
-    { key: 'overhang', label: 'Roof overhang', type: 'int', min: 0, max: 3 },
+    { key: 'roof', label: 'Roof', type: 'select', options: ['gable', 'hip', 'shed', 'flat', 'none'] },
+    { key: 'roofAxis', label: 'Ridge direction', type: 'select', options: ['auto', 'x', 'z'], show: (t) => t.roof === 'gable' },
+    { key: 'shedSide', label: 'Slopes up to', type: 'select', options: ['north', 'south', 'east', 'west'], show: (t) => t.roof === 'shed' },
+    { key: 'overhang', label: 'Roof overhang', type: 'int', min: 0, max: 3, show: (t) => t.roof !== 'flat' && t.roof !== 'none' },
+    { key: 'jetty', label: 'Jettied upper floors', type: 'bool', show: (t) => Number(t.floors) >= 2 },
     { key: 'windowSpacing', label: 'Window spacing', type: 'int', min: 2, max: 8 },
     { key: 'pillars', label: 'Corner pillars', type: 'bool' },
     { key: 'beams', label: 'Timber beams', type: 'bool' },
     { key: 'door', label: 'Door', type: 'bool' },
-    { key: 'doorSide', label: 'Door side', type: 'select', options: ['south', 'north', 'east', 'west'] },
+    { key: 'doorSide', label: 'Door side', type: 'select', options: ['south', 'north', 'east', 'west'], show: (t) => !!t.door },
     { key: 'chimney', label: 'Chimney', type: 'bool' },
     { key: 'details', label: 'Details', type: 'select', options: ['plain', 'cozy', 'lush'] },
     { key: 'weathering', label: 'Weathering', type: 'int', min: 0, max: 3 },
@@ -153,7 +168,7 @@ export const PARAMS: Record<ShapeKind, ParamSpec[]> = {
     { key: 'radius', label: 'Radius', type: 'int', min: 2, max: 12 },
     { key: 'height', label: 'Height', type: 'int', min: 4, max: 48 },
     { key: 'roof', label: 'Roof', type: 'select', options: ['cone', 'crenellated', 'flat'] },
-    { key: 'steep', label: 'Steep roof', type: 'bool' },
+    { key: 'steep', label: 'Steep roof', type: 'bool', show: (t) => t.roof === 'cone' },
     { key: 'windows', label: 'Windows', type: 'bool' },
     { key: 'door', label: 'Door', type: 'bool' },
     { key: 'details', label: 'Flag & lanterns', type: 'bool' },
@@ -203,10 +218,22 @@ export interface Handle {
   id: string;
   x: number;
   z: number;
-  kind: 'corner' | 'move' | 'radius' | 'point';
+  kind: 'corner' | 'move' | 'radius' | 'point' | 'feature';
 }
 
 export function getHandles(s: Shape): Handle[] {
+  const hs = baseHandles(s);
+  // Attached features get a handle on the ground in front of them: drag it along (or around) the walls.
+  if (s.kind === 'house' || s.kind === 'tower') {
+    for (const f of s.features) {
+      const p = featureAnchor(s, f);
+      if (p) hs.push({ id: `f:${f.id}`, x: p[0], z: p[1], kind: 'feature' });
+    }
+  }
+  return hs;
+}
+
+function baseHandles(s: Shape): Handle[] {
   switch (s.kind) {
     case 'house': {
       const hs: Handle[] = [
@@ -250,6 +277,11 @@ function centroid(pts: Pt[]): Pt {
 
 /** Apply a handle drag. `x,z` is the new block position of the handle. */
 export function moveHandle(s: Shape, handleId: string, x: number, z: number): void {
+  if (handleId.startsWith('f:') && (s.kind === 'house' || s.kind === 'tower')) {
+    const f = s.features.find((ff) => `f:${ff.id}` === handleId);
+    if (f) slideFeature(s, f, x, z);
+    return;
+  }
   const h = getHandles(s).find((hh) => hh.id === handleId);
   if (!h) return;
   if (handleId === 'move') {

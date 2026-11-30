@@ -214,6 +214,88 @@ select:focus {
   color: #fff;
   box-shadow: 0 3px 10px rgba(111, 158, 87, 0.45);
 }
+.tool {
+  position: relative;
+}
+.tool-key {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font: 600 9px/1 ui-monospace, monospace;
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  color: inherit;
+  opacity: 0.75;
+}
+.tool.active .tool-key {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* ---- attach tool & features ---- */
+.attach-panel {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.feature-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.feature-kind {
+  position: relative;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 2px 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border-color: transparent;
+  background: rgba(0, 0, 0, 0.03);
+}
+.feature-kind.active {
+  background: var(--accent);
+  color: #fff;
+}
+.features {
+  margin-top: 14px;
+}
+.feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.feature-item {
+  border-radius: 9px;
+}
+.feature-item.active {
+  background: var(--accent-soft);
+  padding-bottom: 6px;
+}
+.feature-item .params {
+  padding: 0 8px;
+}
+.feature-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.feature-head:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.feature-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.feature-add button {
+  gap: 4px;
+}
 
 /* ---- side bar ---- */
 .sidebar {

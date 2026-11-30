@@ -4,7 +4,8 @@ import { heuristicIsSolid, postProcess } from '../core/postprocess';
 import { packKey, registry, VoxelWorld } from '../core/voxels';
 import { type Fx, GenContext, type ShapeOutput } from './context';
 import { genGarden } from './garden';
-import { genHouse } from './house';
+import { type Feature, generateFeature, isJettied } from './features';
+import { genHouse, jettyBrackets, jettyParts } from './house';
 import { genPath, genTree, genWall } from './nature';
 import type { Shape } from './shapes';
 import { genTower } from './tower';
@@ -21,6 +22,35 @@ export function emptyScene(): SceneData {
   return { version: 1, name: 'Untitled', shapes: [], edits: {} };
 }
 
+/** One block output of a shape. Features (and jettied upper floors) are separate parts that merge. */
+export interface Part {
+  /** "" for the shape itself, otherwise a suffix such as a feature id. */
+  sub: string;
+  /** The feature this part was generated from. */
+  feature?: string;
+  out: ShapeOutput;
+}
+
+export function generateParts(shape: Shape, palette: Palette): Part[] {
+  const parts: Part[] = [];
+  if (shape.kind === 'house' && isJettied(shape)) {
+    for (const p of jettyParts(shape)) {
+      const g = new GenContext(new RolePicker(palette, shape.seed));
+      genHouse(p.shape, g, p.opts);
+      if (p.sub === 'ground') jettyBrackets(g, shape);
+      parts.push({ sub: p.sub, out: g.out });
+    }
+  } else parts.push({ sub: '', out: generateShape(shape, palette) });
+  if (shape.kind === 'house' || shape.kind === 'tower') {
+    for (const f of shape.features as Feature[]) {
+      const out = generateFeature(shape, f, palette);
+      if (out) parts.push({ sub: f.id, feature: f.id, out });
+    }
+  }
+  return parts;
+}
+
+/** The shape's own blocks, without features. */
 export function generateShape(shape: Shape, palette: Palette): ShapeOutput {
   const g = new GenContext(new RolePicker(palette, shape.seed));
   switch (shape.kind) {
@@ -54,11 +84,13 @@ export interface BuildResult {
   shadowed: Set<number>;
   /** Visual effects (chimney smoke, fireflies…) from all shapes. */
   fx: Fx[];
+  /** packed key → id of the attached feature that produced the block. */
+  feature: Map<number, string>;
 }
 
 /** Composes shapes + manual edits into a world, caching per-shape generation. */
 export class SceneBuilder {
-  private cache = new Map<string, { key: string; out: ShapeOutput }>();
+  private cache = new Map<string, { key: string; parts: Part[] }>();
 
   constructor(public isSolid?: (state: string) => boolean) {}
 
@@ -66,17 +98,25 @@ export class SceneBuilder {
     const world = new VoxelWorld();
     const owner = new Map<number, string>();
     const live = new Set<string>();
+    // Parts are composed under their own ids ("shape~sub") so they merge like separate buildings.
     const outs: { id: string; out: ShapeOutput }[] = [];
+    const partShape = new Map<string, string>();
+    const partFeature = new Map<string, string>();
     for (const shape of scene.shapes) {
       live.add(shape.id);
       const palette = palettes.get(shape.paletteId) ?? palettes.values().next().value ?? PRESET_PALETTES[0];
       const key = JSON.stringify(shape) + '|' + JSON.stringify(palette);
       let entry = this.cache.get(shape.id);
       if (!entry || entry.key !== key) {
-        entry = { key, out: generateShape(shape, palette) };
+        entry = { key, parts: generateParts(shape, palette) };
         this.cache.set(shape.id, entry);
       }
-      outs.push({ id: shape.id, out: entry.out });
+      for (const p of entry.parts) {
+        const id = p.sub ? `${shape.id}~${p.sub}` : shape.id;
+        partShape.set(id, shape.id);
+        if (p.feature) partFeature.set(id, p.feature);
+        outs.push({ id, out: p.out });
+      }
     }
 
     // Which buildings enclose each cell. A shape's blocks inside another building's interior
@@ -121,17 +161,29 @@ export class SceneBuilder {
     const fx: Fx[] = [];
     for (const { id, out } of outs) for (const f of out.fx) if (!('at' in f) || f.at === undefined || owner.get(f.at) === id) fx.push(f);
 
+    // Report blocks by the shape they belong to (features select their building).
+    const feature = new Map<number, string>();
+    for (const [k, id] of owner) {
+      const s = partShape.get(id);
+      if (s !== undefined && s !== id) {
+        owner.set(k, s);
+        const f = partFeature.get(id);
+        if (f) feature.set(k, f);
+      }
+    }
+
     const shadowed = new Set<number>();
     for (const [pos, state] of Object.entries(scene.edits ?? {})) {
       const [x, y, z] = pos.split(',').map(Number);
       if (![x, y, z].every(Number.isInteger) || typeof state !== 'string') continue;
       const k = packKey(x, y, z);
       if (owner.delete(k)) shadowed.add(k);
+      feature.delete(k);
       if (isAir(state)) world.blocks.delete(k);
       else world.blocks.set(k, registry.id(state));
     }
     postProcess(world, { isSolid: this.isSolid });
-    return { world, owner, shadowed, fx };
+    return { world, owner, shadowed, fx, feature };
   }
 
   /**

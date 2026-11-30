@@ -41,7 +41,20 @@ interface Side {
   cells: [number, number][];
 }
 
-export function genHouse(s: HouseShape, g: GenContext): void {
+/** Options for houses generated as parts of other buildings (jetties, lean-tos). */
+export interface HouseOpts {
+  /** Stone plinth and footing (default true). Without it the base ring is a timber beam. */
+  plinth?: boolean;
+  /** Doorstep path and planting around the base (default true). */
+  ground?: boolean;
+  /** Height range wall gradients stretch over (defaults to this house's own walls). */
+  wallSpan?: [number, number];
+  /** Shed roofs: overhang on the high side (defaults to the overhang). */
+  shedHighOverhang?: number;
+}
+
+export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): void {
+  const plinth = opts.plinth ?? true;
   const x0 = Math.min(s.x0, s.x1);
   const x1 = Math.max(s.x0, s.x1);
   const z0 = Math.min(s.z0, s.z1);
@@ -61,12 +74,19 @@ export function genHouse(s: HouseShape, g: GenContext): void {
   const D = z1 - z0 + 1;
   const onPerim = (x: number, z: number) => x === x0 || x === x1 || z === z0 || z === z1;
   const isCorner = (x: number, z: number) => (x === x0 || x === x1) && (z === z0 || z === z1);
-  g.span = [by - 1, yTop];
+  const wallSpan = opts.wallSpan ?? [by - 1, yTop];
+  g.span = wallSpan;
+  const beamAxis = (x: number, z: number): 'x' | 'y' | 'z' => (isCorner(x, z) ? 'y' : z === z0 || z === z1 ? 'x' : 'z');
 
   // Ground slab and interior floors / ceilings.
   for (let x = x0; x <= x1; x++) {
     for (let z = z0; z <= z1; z++) {
-      g.set(x, by - 1, z, onPerim(x, z) ? g.role('foundation', x, by - 1, z, F.foundation) : g.role('floor', x, by - 1, z, F.floor));
+      const base = !onPerim(x, z)
+        ? g.role('floor', x, by - 1, z, F.floor)
+        : plinth
+          ? g.role('foundation', x, by - 1, z, F.foundation)
+          : g.oriented('accent', x, by - 1, z, F.accent, beamAxis(x, z));
+      g.set(x, by - 1, z, base);
       if (!onPerim(x, z)) {
         for (let f = 1; f <= floors; f++) g.set(x, by + f * fh, z, g.role('floor', x, by + f * fh, z, F.floor));
         for (let y = by; y < yTop; y++) if ((y - by) % fh !== 0) g.clear(x, y, z);
@@ -82,12 +102,10 @@ export function genHouse(s: HouseShape, g: GenContext): void {
       for (let yy = 0; yy <= H; yy++) {
         const y = by + yy;
         let st: string;
-        if (yy === 0) st = g.role('foundation', x, y, z, F.foundation);
+        if (yy === 0 && plinth) st = g.role('foundation', x, y, z, F.foundation);
         else if (isCorner(x, z) && s.pillars) st = g.oriented('accent', x, y, z, F.accent, 'y');
-        else if (yy % fh === 0 && s.beams) {
-          const axis = isCorner(x, z) ? 'y' : z === z0 || z === z1 ? 'x' : 'z';
-          st = g.oriented('accent', x, y, z, F.accent, axis);
-        } else st = g.role('wall', x, y, z, F.wall);
+        else if (yy % fh === 0 && yy > 0 && s.beams) st = g.oriented('accent', x, y, z, F.accent, beamAxis(x, z));
+        else st = g.role('wall', x, y, z, F.wall);
         g.set(x, y, z, st);
       }
     }
@@ -187,7 +205,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
         const top = yAt(i) - 1;
         for (let y = yTop + 1; y <= top; y++) {
           const [x, z] = P(u, v);
-          g.span = [by - 1, top];
+          g.span = [wallSpan[0], Math.max(wallSpan[1], top)];
           g.set(x, y, z, g.role('wall', x, y, z, F.wall));
         }
         g.span = [yAt(0), Math.max(yAt(0) + 1, yAt(rows))];
@@ -231,6 +249,31 @@ export function genHouse(s: HouseShape, g: GenContext): void {
       zmin++;
       zmax--;
     }
+  } else if (s.roof === 'shed') {
+    // A single slope of slabs rising half a block per row toward the high side.
+    const sh = shedGeometry(s, x0, x1, z0, z1, o, opts.shedHighOverhang ?? o);
+    g.span = [yTop, yTop + 1 + Math.ceil(sh.n / 2)];
+    for (let i = 0; i < sh.n; i++) {
+      const v = sh.vLow + sh.step * i;
+      const { y, top } = shedRow(i, o, yTop);
+      roofPeak = Math.max(roofPeak, y);
+      const inWall = v >= sh.v0 && v <= sh.v1;
+      for (let u = sh.u0 - o; u <= sh.u1 + o; u++) {
+        const [x, z] = sh.P(u, v);
+        // Over the side walls a top-half row would leave a gap under it: use a full roof block.
+        if (top && inWall && (u === sh.u0 || u === sh.u1)) g.set(x, y, z, g.role('roofBlock', x, y, z, F.roofBlock));
+        else g.set(x, y, z, withProps(g.role('roofSlab', x, y, z, F.slab), { type: top ? 'top' : 'bottom', waterlogged: 'false' }));
+      }
+      if (!inWall) continue;
+      g.span = wallSpan;
+      const highWall = v === sh.vHighWall;
+      for (let u = sh.u0; u <= sh.u1; u++) {
+        if (!highWall && u !== sh.u0 && u !== sh.u1) continue;
+        const [x, z] = sh.P(u, v);
+        for (let yy = yTop + 1; yy < y; yy++) g.set(x, yy, z, g.role('wall', x, yy, z, F.wall));
+      }
+      g.span = [yTop, yTop + 1 + Math.ceil(sh.n / 2)];
+    }
   } else if (s.roof === 'flat') {
     for (let x = x0; x <= x1; x++) {
       for (let z = z0; z <= z1; z++) {
@@ -249,7 +292,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
     g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5, at: packKey(cx, roofPeak + 2, cz) });
   }
   g.trace = null;
-  g.span = [by - 1, yTop];
+  g.span = wallSpan;
 
   // Interior volume: everything strictly inside the walls, from the ground floor up to the
   // underside of the roof.
@@ -260,6 +303,10 @@ export function genHouse(s: HouseShape, g: GenContext): void {
       return yAt(Math.min(v - (va - o), vb + o - v));
     }
     if (s.roof === 'hip') return yAt(Math.min(x - (x0 - o), x1 + o - x, z - (z0 - o), z1 + o - z));
+    if (s.roof === 'shed') {
+      const sh = shedGeometry(s, x0, x1, z0, z1, o, opts.shedHighOverhang ?? o);
+      return shedRow(Math.abs(sh.alongX ? z - sh.vLow : x - sh.vLow), o, yTop).y;
+    }
     return yTop + 1;
   };
   for (let x = x0 + 1; x < x1; x++) {
@@ -272,7 +319,7 @@ export function genHouse(s: HouseShape, g: GenContext): void {
 
   const level = s.details === 'lush' ? 2 : s.details === 'plain' ? 0 : 1;
   if (level > 0) {
-    houseDetails(g, s, { x0, x1, z0, z1, by, fh, floors, sides, windowIdx, doorAt, level });
+    houseDetails(g, s, { x0, x1, z0, z1, by, fh, floors, sides, windowIdx, doorAt, level, ground: opts.ground ?? true });
   }
   applyWeathering(g, s.weathering, by);
 }
@@ -289,6 +336,75 @@ interface HouseInfo {
   windowIdx: Map<Dir, Set<number>>;
   doorAt: { x: number; z: number; dir: Dir; i: number } | null;
   level: number;
+  ground: boolean;
+}
+
+/**
+ * A jettied house is built as two parts that merge: the ground floor on the drawn footprint, and
+ * the upper floors and roof one block larger all round, carried on stair brackets.
+ */
+export function jettyParts(s: HouseShape): { sub: string; shape: HouseShape; opts: HouseOpts }[] {
+  const x0 = Math.min(s.x0, s.x1);
+  const x1 = Math.max(s.x0, s.x1);
+  const z0 = Math.min(s.z0, s.z1);
+  const z1 = Math.max(s.z0, s.z1);
+  const floors = clamp(s.floors, 1, 8);
+  const fh = clamp(s.floorHeight, 3, 12);
+  const gf = Math.max(3, fh - 1);
+  const by = s.baseY;
+  const wallSpan: [number, number] = [by - 1, by + gf + 1 + (floors - 1) * fh];
+  const ground: HouseShape = { ...s, x0, x1, z0, z1, floors: 1, floorHeight: gf, roof: 'none', chimney: false, jetty: false, features: [] };
+  const upper: HouseShape = { ...s, x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1, baseY: by + gf + 1, floors: floors - 1, door: false, jetty: false, features: [] };
+  return [
+    { sub: 'ground', shape: ground, opts: { wallSpan } },
+    { sub: '', shape: upper, opts: { plinth: false, ground: false, wallSpan } },
+  ];
+}
+
+/** Stair brackets under a jetty's overhang. */
+export function jettyBrackets(g: GenContext, s: HouseShape): void {
+  const x0 = Math.min(s.x0, s.x1) - 1;
+  const x1 = Math.max(s.x0, s.x1) + 1;
+  const z0 = Math.min(s.z0, s.z1) - 1;
+  const z1 = Math.max(s.z0, s.z1) + 1;
+  const y = s.baseY + Math.max(3, clamp(s.floorHeight, 3, 12) - 1) - 1;
+  for (let x = x0; x <= x1; x++) {
+    for (let z = z0; z <= z1; z++) {
+      const onX = x === x0 || x === x1;
+      const onZ = z === z0 || z === z1;
+      if (onX === onZ || (x + z) % 2 !== 0) continue; // edges only, not corners; every other block
+      const facing: Dir = z === z0 ? 'south' : z === z1 ? 'north' : x === x0 ? 'east' : 'west';
+      g.set(x, y, z, withProps(g.role('roofStairs', x, y, z, F.stairs), { facing, half: 'top', waterlogged: 'false' }));
+    }
+  }
+}
+
+/** Layout of a shed roof: rows run along u, the slope climbs along v from vLow. */
+export function shedGeometry(s: HouseShape, x0: number, x1: number, z0: number, z1: number, o: number, oHigh: number) {
+  const high = s.shedSide ?? 'north';
+  const alongX = high === 'north' || high === 'south';
+  const [u0, u1, v0, v1] = alongX ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
+  const highAtMin = high === 'north' || high === 'west';
+  const vLow = highAtMin ? v1 + o : v0 - o;
+  const vHigh = highAtMin ? v0 - oHigh : v1 + oHigh;
+  return {
+    alongX,
+    u0,
+    u1,
+    v0,
+    v1,
+    vLow,
+    step: highAtMin ? -1 : 1,
+    n: Math.abs(vHigh - vLow) + 1,
+    vHighWall: highAtMin ? v0 : v1,
+    P: (u: number, v: number): [number, number] => (alongX ? [u, v] : [v, u]),
+  };
+}
+
+/** Height of shed roof row i (counted from the low eave); odd half-steps are top slabs. */
+export function shedRow(i: number, o: number, yTop: number): { y: number; top: boolean } {
+  const half = i - o;
+  return { y: yTop + 1 + Math.floor(half / 2), top: ((half % 2) + 2) % 2 === 1 };
 }
 
 /** Shutters, flower boxes, door lanterns, a doorstep, interior lights and planting. */
@@ -335,7 +451,7 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
   }
 
   // Door: a small path doorstep and a lantern (plus a plant on the other side when lush).
-  if (h.doorAt) {
+  if (h.doorAt && h.ground) {
     const { x, z, dir } = h.doorAt;
     const v = DIR_VEC[dir];
     for (let k = 1; k <= 2; k++) g.soft(x + v[0] * k, by - 1, z + v[2] * k, g.role('path', x + v[0] * k, by - 1, z + v[2] * k, 'minecraft:gravel'));
@@ -364,6 +480,7 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
   }
 
   // Planting around the base: grass, flowers and the odd bush.
+  if (!h.ground) return;
   const density = level >= 2 ? 0.75 : 0.3;
   const leaves = g.role('leaves', x0, by, z0, F.leaves);
   const doorCells = new Set<string>();

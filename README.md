@@ -34,17 +34,47 @@ All files are read locally and nothing is uploaded anywhere.
 
 ## Building
 
-| Tool | What it does |
-| --- | --- |
-| **Select** (1) | Click a building to select it. Drag ● handles to reshape it and ◆ to move it. |
-| **House** (2) | Drag a footprint. Settings: floors, floor height, gable/hip/flat roofs, ridge direction, overhang, window spacing, timber beams, corner pillars, door side, chimney. |
-| **Tower** (3) | Click the centre and drag the radius. Settings: cone (normal or steep) / crenellated / flat roof, windows, door. |
-| **Wall** (4) | Click corners, then double-click / Enter to finish. Styles: stone (crenellations, corner posts), fence (posts with lanterns), hedge. |
-| **Path** (5) | Click points along the route. Settings: width and natural, ragged edges. |
-| **Tree** (6) | Click to plant oak, spruce, birch or cherry trees, or trees made from the palette's log and leaves. Tall broadleaf trees grow branches. |
-| **Garden** (7) | Click the centre and drag the size. Styles: meadow (grass, ferns, flowers), flower bed (drifts of flowers, rose bushes), farm (log border, hydrated farmland, water channels, crops), pond (deep middle, lily pads, seagrass, sugar cane and grassy banks). |
-| **Block** (8) | Place any block from the game, with automatic facing, axis and half. Shift+click erases, Alt+click picks a block. |
-| **Erase** (9) | Click or drag to remove blocks. |
+Every tool has a number key and a letter key (shown on its button).
+
+| Tool | Keys | What it does |
+| --- | --- | --- |
+| **Select** | 1 · V | Click a building to select it. Drag ● handles to reshape it and ◆ to move it. |
+| **House** | 2 · H | Drag a footprint. Settings: floors, floor height, gable/hip/shed/flat roofs, ridge direction, overhang, jettied upper floors, window spacing, timber beams, corner pillars, door side, chimney. |
+| **Tower** | 3 · T | Click the centre and drag the radius. Settings: cone (normal or steep) / crenellated / flat roof, windows, door. |
+| **Wall** | 4 · L | Click corners, then double-click / Enter to finish. Styles: stone (crenellations, corner posts), fence (posts with lanterns), hedge. |
+| **Path** | 5 · P | Click points along the route. Settings: width and natural, ragged edges. |
+| **Tree** | 6 · O | Click to plant oak, spruce, birch or cherry trees, or trees made from the palette's log and leaves. Tall broadleaf trees grow branches. |
+| **Garden** | 7 · N | Click the centre and drag the size. Styles: meadow (grass, ferns, flowers), flower bed (drifts of flowers, rose bushes), farm (log border, hydrated farmland, water channels, crops), pond (deep middle, lily pads, seagrass, sugar cane and grassy banks). |
+| **Attach** | 8 · C | Click a house or tower to attach a feature (see below). Press C again, `[` / `]`, or Shift+1–7 to switch feature. |
+| **Block** | 9 · B | Place any block from the game, with automatic facing, axis and half. Shift+click erases, Alt+click picks a block. |
+| **Erase** | 0 · X | Click or drag to remove blocks. |
+
+With a building selected, **R** rerolls its random variation and **Shift+R** shuffles its style: a
+new roof, details and set of attached features, keeping the footprint and palette.
+
+### Attached features
+
+The **Attach** tool adds features to houses and towers. Hover a wall to see an outline of where it
+will go (red if it doesn't fit there), and click to attach it.
+
+| Feature | On | |
+| --- | --- | --- |
+| Porch | houses, towers | Covered ground-floor porch with a deck, posts, railing and a hanging lantern. |
+| Balcony | houses | Railed balcony on an upper floor, on brackets, with a door out. |
+| Bay window | houses, towers | Glazed box on any floor that opens into the room behind; corbelled on upper floors. |
+| Dormer | houses | Gabled window cut into a gable or hip roof slope. |
+| Lean-to | houses, towers | One-storey annex with a shed roof, opened into the main building. |
+| Turret | houses | Round turret on a wall or corner, corbelled out from an upper floor and rising above the eaves. |
+| Gallery | towers | Railed walkway around a tower with a door out. |
+
+Features belong to their building: they move, resize and change palette with it. Select a building
+to see its features in the side bar, where you can change each one's wall, size and floor, remove
+it, or add more. Click a feature in the 3D view to jump to it, drag its green handle to slide it
+along the wall (or round the corner onto another wall), and press Del to remove it.
+
+Each feature is generated as a separate part of the building and joined with the same rules that
+merge overlapping buildings. So a bay window or lean-to opens into the room behind it, a dormer cuts
+into the roof, and a turret rises out of the eaves, whatever the building looks like.
 
 ### Details and variation
 
@@ -56,6 +86,9 @@ All files are read locally and nothing is uploaded anywhere.
   and hangs vine curtains from exposed walls. All vines are attached to a solid block, so they
   survive in game.
 - **Towers** can fly a wool flag (colour varies) and get lanterns by the door.
+- **Jettied** houses build their upper floors one block wider than the ground floor, carried on
+  stair brackets, like a timber-framed town house.
+- **Shed roofs** slope gently (half a block per row) up toward the side you choose.
 - **Paths** can get lamp posts every 8 blocks and grass and flowers along their edges.
 
 Every decoration is a real block that exports with the build. Chimney smoke, fireflies and window
@@ -109,9 +142,12 @@ Each role also has a **mix mode** that controls shading:
 
 
 Open **Palettes** to edit them. You can add any block from your Minecraft version (searchable, with
-icons), set weights and mix modes, duplicate presets, and import/export palettes as JSON. Seventeen
-presets are included: Oak Cottage, Stone Castle, Desert Sandstone, Cherry Blossom, Nordic Sod, Deepslate
-Gothic, Brick Harbor, Mediterranean Villa, Mesa Adobe (banded terracotta), Overgrown Keep (moss fading
+icons), set weights and mix modes, duplicate presets, and import/export palettes as JSON. Twenty-three
+presets are included: Oak Cottage, Stone Castle, then six medieval town and village palettes (Market
+Town with plaster, dark oak beams and brick-tile roofs; Cobble & Spruce Village with fieldstone fading
+into boards; Burgher's Row with a stone course fading into brick; Thatch Hamlet with cob walls and
+thatch; Tuff Stronghold; Royal Capital with pale stone and teal roofs), then Desert Sandstone, Cherry
+Blossom, Nordic Sod, Deepslate Gothic, Brick Harbor, Mediterranean Villa, Mesa Adobe (banded terracotta), Overgrown Keep (moss fading
 up the walls), Copper Workshop (patina gradient roof), Mangrove Stilt, Pale Manor, Bamboo Hut, Nether
 Bastion, End City and Prismarine Atlantis. Presets added in an update show up in your palette list
 automatically. Edits update the 3D view live. Blocks that don't exist in the loaded version are
