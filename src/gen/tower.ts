@@ -29,7 +29,8 @@ export function ringCells(r: number): [number, number][] {
  * `hollow`: no interior floors and no clearing of the inside (for turrets built into another
  * building, whose floors should stay).
  */
-export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean } = {}): void {
+export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean; plinth?: boolean } = {}): void {
+  const plinth = opts.plinth ?? true;
   const r = clamp(s.radius, 1, 16);
   const h = clamp(s.height, 3, 96);
   const { cx, cz } = s;
@@ -46,7 +47,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
   for (const [dx, dz] of disk) {
     const x = cx + dx;
     const z = cz + dz;
-    g.set(x, by - 1, z, g.role(ringSet.has(`${dx},${dz}`) ? 'foundation' : 'floor', x, by - 1, z, 'minecraft:cobblestone'));
+    g.set(x, by - 1, z, g.role(ringSet.has(`${dx},${dz}`) ? (plinth ? 'foundation' : 'trim') : 'floor', x, by - 1, z, 'minecraft:cobblestone'));
     if (!ringSet.has(`${dx},${dz}`) && !opts.hollow) {
       for (let y = by; y < by + h; y++) {
         if ((y - by) % 6 === 5 && y < by + h - 2) g.set(x, y, z, g.role('floor', x, y, z, 'minecraft:spruce_planks'));
@@ -59,7 +60,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
     const z = cz + dz;
     for (let yy = 0; yy < h; yy++) {
       const y = by + yy;
-      g.set(x, y, z, g.role(yy === 0 ? 'foundation' : 'wall', x, y, z, 'minecraft:stone_bricks'));
+      g.set(x, y, z, g.role(yy === 0 && plinth ? 'foundation' : 'wall', x, y, z, 'minecraft:stone_bricks'));
     }
   }
 
@@ -126,7 +127,9 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
     const rad = s.steep ? R - Math.ceil(k / 2) : R - k;
     if (rad <= 0) break;
     const fullRing = s.steep && k % 2 === 1;
-    for (const [dx, dz] of ringCells(rad)) {
+    const ringNow = ringCells(rad);
+    const ringNowSet = new Set(ringNow.map(([a, b]) => `${a},${b}`));
+    for (const [dx, dz] of ringNow) {
       const x = cx + dx;
       const z = cz + dz;
       if (fullRing) g.set(x, y, z, g.role('roofBlock', x, y, z, 'minecraft:deepslate_tiles'));
@@ -137,7 +140,10 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
     }
     // Fill the inside of the layer so the roof is closed from below. The fill counts as interior
     // so another building's roof crossing the cone is hidden inside it.
-    for (const [dx, dz] of diskCells(rad - 1)) {
+    // (Everything inside the ring: the ring of radius rad and the disk of radius rad-1 don't
+    // always meet, which used to leave holes in big cones.)
+    for (const [dx, dz] of diskCells(rad)) {
+      if (ringNowSet.has(`${dx},${dz}`)) continue;
       if (!g.has(cx + dx, y, cz + dz)) g.set(cx + dx, y, cz + dz, g.role('roofBlock', cx + dx, y, cz + dz, 'minecraft:deepslate_tiles'));
       if (dx * dx + dz * dz < (r - 0.5) * (r - 0.5)) g.inside(cx + dx, y, cz + dz);
     }

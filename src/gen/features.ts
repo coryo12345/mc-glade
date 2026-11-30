@@ -642,8 +642,11 @@ function leanTo(g: GenContext, h: Host, f: Feature): boolean {
   const w = widthOf(f);
   const dp = clamp(Math.round(f.depth), 3, 10);
   const a = startOf(fr, f.at, w);
-  const back = h.kind === 'tower' ? h.r : 0;
-  const [ax, az] = P(fr, a, -back);
+  // Against a house the lean-to gets its own back wall just outside the house wall (the two are
+  // opened up between the rooms), so its roof never cuts into the house wall. Against a round
+  // tower it reaches into the tower to meet the curved wall.
+  const d0 = h.kind === 'tower' ? -h.r : 1;
+  const [ax, az] = P(fr, a, d0);
   const [bx, bz] = P(fr, a + w - 1, dp);
   const host = h.s;
   const hs: HouseShape = {
@@ -701,7 +704,8 @@ function turret(g: GenContext, h: HouseHost, f: Feature): boolean {
     features: [],
   };
   const span = g.span;
-  genTower(ts, g, { hollow: true });
+  // A turret starting on an upper floor has no stone plinth halfway up the house.
+  genTower(ts, g, { hollow: true, plinth: L === 0 });
   // Corbelling: an inverted cone of stairs under a turret that starts above the ground.
   if (L > 0) {
     g.span = span;

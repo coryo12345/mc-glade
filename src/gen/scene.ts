@@ -202,8 +202,11 @@ export class SceneBuilder {
           if (o !== undefined && partShape.get(o) !== host && buildingParts.has(o)) continue;
         }
         const prev = owner.get(k);
-        // Where one building's roof meets another's wall, the wall wins (the roof dies into it).
-        if (id !== 0 && out.roof.has(k) && foreignBuilding(prev, shapeId) && !partOut.get(prev!)!.roof.has(k)) continue;
+        // Where one building's roof meets another's wall, the wall wins (the roof dies into it). The
+        // same goes for a feature's roof against its own building's walls (a lean-to or turret
+        // roof never slices into the house).
+        const otherPart = prev !== undefined && prev !== shapeId && buildingParts.has(prev) && (host !== undefined || foreignBuilding(prev, shapeId));
+        if (id !== 0 && out.roof.has(k) && otherPart && !partOut.get(prev!)!.roof.has(k)) continue;
         if (prev !== undefined && foreignBuilding(prev, shapeId)) covered.set(k, [world.blocks.get(k)!, prev]);
         if (id === 0) {
           world.blocks.delete(k);

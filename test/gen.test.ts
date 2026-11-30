@@ -495,3 +495,46 @@ describe('roofs meeting walls', () => {
     }
   });
 });
+
+describe('cone roofs', () => {
+  it('have no holes in any layer', () => {
+    for (const radius of [2, 3, 4, 5, 6, 8]) {
+      for (const steep of [true, false]) {
+        const t = { ...(defaultsFor('tower', pid) as Shape), id: 't', cx: 0, cz: 0, radius, height: 10, roof: 'cone', steep, details: false, weathering: 0 } as Shape;
+        const { world } = build(t);
+        // Every column inside the eave ring has a roof block at or above the eave layer.
+        for (let x = -radius - 1; x <= radius + 1; x++) {
+          for (let z = -radius - 1; z <= radius + 1; z++) {
+            if (x * x + z * z >= (radius + 0.5) * (radius + 0.5)) continue;
+            let covered = false;
+            for (let y = 9; y < 40 && !covered; y++) covered = !!world.get(x, y, z);
+            expect(covered, `r=${radius} steep=${steep} ${x},${z}`).toBe(true);
+          }
+        }
+        // No gaps within the eave layer itself.
+        const R = radius + 1;
+        for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) if (x * x + z * z < (R + 0.5) * (R + 0.5)) expect(world.get(x, 9, z), `eave r=${radius} ${x},${z}`).toBeTruthy();
+      }
+    }
+  });
+});
+
+describe('lean-to against a house', () => {
+  it('joins the rooms without cutting slabs into the house wall', () => {
+    const h = {
+      ...(defaultsFor('house', pid) as HouseShape),
+      id: 'h', seed: 3, x0: 0, z0: 0, x1: 10, z1: 7, floors: 1, roofAxis: 'x' as const, details: 'plain' as const, door: false, chimney: false, weathering: 0,
+      features: [defaultFeature('leanTo', { side: 'east', at: 3, width: 5, depth: 4, height: 3 })],
+    };
+    const { world } = build(h);
+    // Gable end wall (x = 10) above the lean-to's ceiling: no roof slabs or stairs in it.
+    for (let z = 0; z <= 7; z++) for (let y = 4; y <= 8; y++) {
+      const st = world.get(10, y, z);
+      if (st) expect(/_slab/.test(st), `${y},${z}`).toBe(false);
+    }
+    // The rooms are joined at ground level, with floor under the opening.
+    expect(world.get(10, 1, 3)).toBeUndefined();
+    expect(world.get(11, 1, 3)).toBeUndefined();
+    expect(world.get(10, -1, 3)).toBeTruthy();
+  });
+});
