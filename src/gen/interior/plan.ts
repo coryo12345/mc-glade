@@ -49,6 +49,10 @@ export const ROOM_INFO = Object.fromEntries(ROOM_TYPES.map((r) => [r.id, r])) as
 
 export type StairKind = 'straight' | 'ladder' | 'spiral';
 
+/** How two rooms meet when it isn't a full wall. */
+export type JoinStyle = 'open' | 'beam' | 'arch';
+const JOINS_OK = new Set(['open', 'beam', 'arch']);
+
 /** A way up from a floor to the one above, in local coordinates. */
 export interface StairSpec {
   kind: StairKind;
@@ -78,6 +82,8 @@ export interface FloorPlan {
   doors: [number, number][];
   /** Open doorways (no door leaf) in partition walls. */
   arches?: [number, number][];
+  /** Partition cells that aren't a full wall: open plan, a ceiling beam, or a wide archway. */
+  joins?: [number, number, JoinStyle][];
   /** Room types: the room containing each point gets that type. */
   rooms: RoomLabel[];
   /** Ways up to the next floor. */
@@ -141,6 +147,9 @@ export function normalizeFloor(raw: unknown): FloorPlan | null {
     walls: cells(r.walls),
     doors: cells(r.doors),
     arches: cells(r.arches),
+    joins: (Array.isArray(r.joins) ? r.joins : [])
+      .filter((j: unknown) => Array.isArray(j) && JOINS_OK.has(j[2]) && int(j[0]) !== null && int(j[1]) !== null)
+      .map((j: [number, number, JoinStyle]) => [int(j[0])!, int(j[1])!, j[2]] as [number, number, JoinStyle]),
     rooms,
     stairs,
   };

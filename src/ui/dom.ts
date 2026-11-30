@@ -53,6 +53,7 @@ export const ICONS: Record<string, string> = {
   stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/><path d="M3 20h18"/>',
   ladder: '<path d="M7 3v18M17 3v18M7 7h10M7 12h10M7 17h10"/>',
   spiral: '<circle cx="12" cy="12" r="2"/><path d="M12 3a9 9 0 019 9M21 12a9 9 0 01-9 9M12 21a9 9 0 01-9-9M3 12a7 7 0 017-7"/>',
+  opening: '<path d="M3 20V5h5v15M16 20V5h5v15"/><path d="M8 7h8"/><path d="M3 20h18"/>',
   dollhouse: '<path d="M3 10l9-7 9 7"/><path d="M5 9v12h14V9"/><path d="M5 15h14M12 9v12"/>',
   plan: '<path d="M3 3h18v18H3z"/><path d="M3 12h9v9M12 3v5M16 12h5"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',

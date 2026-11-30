@@ -4,7 +4,7 @@
 import { clockwise, counterClockwise, type Dir, DIR_VEC, OPPOSITE } from '../../core/blockstate';
 import { hash3 } from '../../core/rng';
 import type { Side } from '../features';
-import type { FloorPlan, InteriorPlan, RoomLabel, RoomType, StairSpec } from './plan';
+import type { FloorPlan, InteriorPlan, JoinStyle, RoomLabel, RoomType, StairSpec } from './plan';
 import { ck, type Level, type Space, unck } from './space';
 
 export const SIDES4: Side[] = ['north', 'east', 'south', 'west'];
@@ -74,6 +74,8 @@ export interface ResolvedFloor {
   /** The plan as it was resolved (an automatic floor's generated layout, ready to be made custom). */
   plan: FloorPlan;
   walls: Set<string>;
+  /** Partition cells that join rooms without a full wall (walkable). */
+  joins: Map<string, JoinStyle>;
   doors: Map<string, Door>;
   rooms: Room[];
   roomOf: Map<string, number>;
@@ -401,18 +403,19 @@ interface Rect {
  * with an entrance hall through the middle. Walls never cross stairs, end against windows or
  * block a doorway.
  */
-export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: Set<string>, entrances: Set<string>, kind: 'house' | 'tower', density: number): { walls: Set<string>; hall: Set<string> } {
+export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: Set<string>, entrances: Set<string>, kind: 'house' | 'tower', density: number): { walls: Set<string>; hall: Set<string>; lines: string[][] } {
   const walls = new Set<string>();
   const hall = new Set<string>();
+  const lines: string[][] = [];
   const y = level.y;
   let b: Rect = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
   for (const c of level.cells) {
     const [x, z] = unck(c);
     b = { x0: Math.min(b.x0, x), z0: Math.min(b.z0, z), x1: Math.max(b.x1, x), z1: Math.max(b.z1, z) };
   }
-  if (!Number.isFinite(b.x0)) return { walls, hall };
+  if (!Number.isFinite(b.x0)) return { walls, hall, lines };
   // Towers mostly keep one round room per floor.
-  if (kind === 'tower' && (level.cells.size < 40 || rnd() < 0.6)) return { walls, hall };
+  if (kind === 'tower' && (level.cells.size < 40 || rnd() < 0.6)) return { walls, hall, lines };
   const inLevel = (x: number, z: number) => level.cells.has(ck(x, z));
   // A wall end must meet a solid wall (or another partition), not a window or a door. Big floors
   // with windows everywhere settle for solid wall at floor level.
@@ -461,10 +464,11 @@ export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: 
     return n;
   };
   // Smaller rooms when the house is furnished densely.
-  const target = (16 + rnd() * 18) * (density < 0.5 ? 1.4 : density > 0.9 ? 0.85 : 1);
+  // Roomy rooms: fewer of them rather than small ones (every room at least 4 blocks across).
+  const target = (26 + rnd() * 20) * (density < 0.5 ? 1.3 : density > 0.9 ? 0.85 : 1);
   const split = (r: Rect, depth: number) => {
     const area = count(r);
-    if (area < 18 || depth > 4) return;
+    if (area < 32 || depth > 4) return;
     if (area < target * 1.5 && rnd() < 0.7) return;
     const w = r.x1 - r.x0 + 1;
     const d = r.z1 - r.z0 + 1;
@@ -473,17 +477,18 @@ export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: 
       const [lo, hi] = axis === 'x' ? [r.x0, r.x1] : [r.z0, r.z1];
       const mid = (lo + hi) / 2;
       const cands: { p: number; s: number }[] = [];
-      for (let p = lo + 3; p <= hi - 3; p++) cands.push({ p, s: -Math.abs(p - mid) / Math.max(1, hi - lo) + rnd() * 0.45 });
+      for (let p = lo + 4; p <= hi - 4; p++) cands.push({ p, s: -Math.abs(p - mid) / Math.max(1, hi - lo) + rnd() * 0.45 });
       cands.sort((a, b2) => b2.s - a.s);
-      let lines = cands.map(({ p }) => ({ p, cells: line(axis, p, r) })).filter((l) => l.cells);
-      if (!lines.length && area > target * 2) {
+      let options = cands.map(({ p }) => ({ p, cells: line(axis, p, r) })).filter((l) => l.cells);
+      if (!options.length && area > target * 2) {
         relaxed = true;
-        lines = cands.map(({ p }) => ({ p, cells: line(axis, p, r) })).filter((l) => l.cells);
+        options = cands.map(({ p }) => ({ p, cells: line(axis, p, r) })).filter((l) => l.cells);
         relaxed = false;
       }
-      for (const { p, cells } of lines) {
+      for (const { p, cells } of options) {
         if (!cells) continue;
         for (const c of cells) walls.add(c);
+        lines.push(cells);
         if (axis === 'x') {
           split({ ...r, x1: p - 1 }, depth + 1);
           split({ ...r, x0: p + 1 }, depth + 1);
@@ -510,12 +515,13 @@ export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: 
     for (const hw of [3, 2]) {
       const a = e - Math.floor((hw - 1) / 2) - 1;
       const c2 = a + hw + 1;
-      if (a - lo < 3 || hi - c2 < 3) continue;
+      if (a - lo < 4 || hi - c2 < 4) continue;
       const axis = alongZ ? 'x' : 'z';
       const l1 = line(axis, a, b);
       const l2 = l1 && line(axis, c2, b);
       if (!l1 || !l2) continue;
       for (const c of [...l1, ...l2]) walls.add(c);
+      lines.push(l1, l2);
       for (let p = a + 1; p < c2; p++) {
         for (let q = alongZ ? b.z0 : b.x0; q <= (alongZ ? b.z1 : b.x1); q++) {
           const [x, z] = alongZ ? [p, q] : [q, p];
@@ -529,11 +535,11 @@ export function autoWalls(level: Level, space: Space, rnd: () => number, avoid: 
         split({ ...b, z1: a - 1 }, 1);
         split({ ...b, z0: c2 + 1 }, 1);
       }
-      return { walls, hall };
+      return { walls, hall, lines };
     }
   }
   split(b, 0);
-  return { walls, hall };
+  return { walls, hall, lines };
 }
 
 // ---- doors -----------------------------------------------------------------------------------
@@ -581,10 +587,14 @@ function connect(f: ResolvedFloor, roots: Set<number>, rnd: () => number, auto: 
     const s = doorSides(c, f.roomOf);
     if (s) union(s.a, s.b);
   }
+  for (const c of f.joins.keys()) {
+    const s = doorSides(c, f.roomOf);
+    if (s) union(s.a, s.b);
+  }
   // Candidate door cells between each pair of rooms.
   const cands = new Map<string, { c: string; facing: Side; a: number; b: number }[]>();
   for (const c of f.walls) {
-    if (f.doors.has(c)) continue;
+    if (f.doors.has(c) || f.joins.has(c)) continue;
     const s = doorSides(c, f.roomOf);
     if (!s || s.a === s.b) continue;
     // Both sides must be walkable, and no two doors side by side.
@@ -660,7 +670,7 @@ function autoStair(
 ): ResolvedStair | null {
   const lower = f.level;
   const blocked = (c: string, up: boolean) => (up ? upperKeep.has(c) : f.walls.has(c) || f.used.has(c) || f.keep.has(c) || f.doors.has(c));
-  const partition = (c: string) => f.walls.has(c) && !f.doors.has(c);
+  const partition = (c: string) => f.walls.has(c) && !f.doors.has(c) && !f.joins.has(c);
   const [ox, oz] = b.origin;
   const local = (x: number, z: number): [number, number] => [x - ox, z - oz];
   const roomScore = (c: string) => {
@@ -696,7 +706,7 @@ function autoStair(
       const hug = (p: Side) => run.every((rc) => {
         const n = step(rc, p);
         const [nx, nz] = unck(n);
-        return !lower.cells.has(n) ? space.isWall(nx, lower.y, nz) : f.walls.has(n);
+        return !lower.cells.has(n) ? space.isWall(nx, lower.y, nz) : partition(n);
       });
       if (hug(p1) || hug(p2)) opts.push({ s: { kind: 'straight', x, z, dir: d }, score: rnd() * 1.5 + roomScore(c) + (attic ? -1 : 0) });
       // Ladders on a wall, best in a corner; on a post if there's no other way.
@@ -731,6 +741,32 @@ export function splits(r: ResolvedStair, f: ResolvedFloor, upper: Level, upperKe
   const lowerMust = [...f.keep, ...r.lowerKeep].filter((c) => lowerCells.includes(c));
   const upperBlocked = (c: string) => r.upperNoWalk.has(c);
   return !inOnePiece(lowerCells, lowerBlocked, lowerMust) || !inOnePiece([...upper.cells], upperBlocked, [...upperKeep, ...r.upperKeep].filter((c) => upper.cells.has(c)));
+}
+
+/** Joins grouped into runs of touching cells. */
+export function joinLines(f: ResolvedFloor): string[][] {
+  const seen = new Set<string>();
+  const out: string[][] = [];
+  for (const c of f.joins.keys()) {
+    if (seen.has(c)) continue;
+    const line: string[] = [];
+    const q = [c];
+    seen.add(c);
+    while (q.length) {
+      const x = q.pop()!;
+      line.push(x);
+      for (const d of SIDES4) {
+        const n = step(x, d);
+        if (f.joins.has(n) && !seen.has(n)) {
+          seen.add(n);
+          q.push(n);
+        }
+      }
+    }
+    line.sort();
+    out.push(line);
+  }
+  return out;
 }
 
 function freeLanding(st: ResolvedStair, f: ResolvedFloor): void {
@@ -797,7 +833,7 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
   const floors: ResolvedFloor[] = levels.map((level) => {
     const raw = plan.floors[level.index];
     const fp: FloorPlan = raw ? JSON.parse(JSON.stringify(raw)) : { mode: 'auto', seed: floorSeed(b.seed, level.index), walls: [], doors: [], rooms: [], stairs: [] };
-    return { level, plan: fp, walls: new Set(), doors: new Map(), rooms: [], roomOf: new Map(), up: [], down: [], used: new Set(), noWalk: new Set(), keep: new Set(), entrances: new Set() };
+    return { level, plan: fp, walls: new Set(), joins: new Map(), doors: new Map(), rooms: [], roomOf: new Map(), up: [], down: [], used: new Set(), noWalk: new Set(), keep: new Set(), entrances: new Set() };
   });
   // Doorways and openings in the outside walls.
   for (const f of floors) {
@@ -820,15 +856,21 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
     const fp = f.plan;
     const rnd = rng(fp.seed * 7 + 13);
     let hall = new Set<string>();
+    let lines: string[][] = [];
     // Walls.
     if (fp.mode === 'auto') {
       const auto = autoWalls(lvl, space, rnd, new Set([...f.used, ...f.keep]), f.entrances, b.kind, density);
       f.walls = auto.walls;
       hall = auto.hall;
+      lines = auto.lines;
     } else {
       for (const p of fp.walls) {
         const c = world(p);
         if (lvl.cells.has(c) && !f.used.has(c) && !f.keep.has(c)) f.walls.add(c);
+      }
+      for (const [x, z, style] of fp.joins ?? []) {
+        const c = world([x, z]);
+        if (f.walls.has(c)) f.joins.set(c, style);
       }
     }
     // Doors the user placed (or kept from a resolved automatic layout).
@@ -885,13 +927,30 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
     if (fp.bare) {
       for (const r of f.rooms) if (r.auto) r.type = 'empty';
     } else autoTypes(f.rooms, b, lvl, levels.length, rnd, hall, new Set(f.down.flatMap((s) => [...s.upperKeep, ...s.upperUsed])));
+    // Now and then two rooms meet without a full wall: open plan, a beam overhead, or a wide arch
+    // (never a washroom or a bedroom). They stay two rooms, with nothing between them to walk round.
+    if (fp.mode === 'auto') {
+      for (const line of lines) {
+        const sides = new Set<number>();
+        for (const c of line) for (const d of SIDES4) {
+          const r = f.roomOf.get(step(c, d));
+          if (r !== undefined) sides.add(r);
+        }
+        const types = [...sides].map((r) => f.rooms[r].type);
+        if (sides.size < 2 || types.some((t) => t === 'bath' || t === 'bedroom' || t === 'storage') || rnd() > 0.3) continue;
+        const hallish = types.includes('hall');
+        const roll = rnd();
+        const style: JoinStyle = lvl.height < 3 ? (roll < 0.5 ? 'open' : 'beam') : hallish ? (roll < 0.6 ? 'arch' : roll < 0.8 ? 'beam' : 'open') : roll < 0.35 ? 'open' : roll < 0.7 ? 'beam' : 'arch';
+        for (const c of line) if (!f.doors.has(c)) f.joins.set(c, style);
+      }
+    }
     // Stairs up.
     const upper = floors[lvl.index + 1];
     if (upper) {
       if (fp.mode === 'custom') {
         for (const s of fp.stairs) {
           const ws: StairSpec = { ...s, x: s.x + ox, z: s.z + oz };
-          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? upper.entrances.has(c) : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c));
+          const r = fitStair(ws, lvl, upper.level, space, (c, up) => (up ? upper.entrances.has(c) : f.used.has(c) || f.doors.has(c)), (c) => f.walls.has(c) && !f.doors.has(c) && !f.joins.has(c));
           if (typeof r === 'string') continue;
           r.spec = s;
           // Stairs win over walls the user painted across them.
@@ -936,6 +995,14 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
       }
     }
     connect(f, roots, rnd, fp.mode === 'auto');
+    // A clear way through the middle of every open join.
+    for (const line of joinLines(f)) {
+      const mid = line[Math.floor(line.length / 2)];
+      for (const d of SIDES4) {
+        const n = step(mid, d);
+        if (f.roomOf.has(n)) f.keep.add(n);
+      }
+    }
     for (const [c, d] of f.doors) {
       if (d.exterior) continue;
       f.keep.add(step(c, d.facing));
@@ -952,6 +1019,7 @@ export function resolveInterior(plan: InteriorPlan, b: BuildingInfo, space: Spac
       walls: [...f.walls].map(local),
       doors: [...f.doors].filter(([, d]) => !d.open).map(([c]) => local(c)),
       arches: [...f.doors].filter(([, d]) => d.open).map(([c]) => local(c)),
+      joins: [...f.joins].map(([c, s]) => [...local(c), s] as [number, number, JoinStyle]),
       rooms: f.rooms.filter((r) => !(fp.bare && r.auto)).map((r): RoomLabel => {
         const [lx, lz] = local(ck(r.label[0], r.label[1]));
         return { x: lx, z: lz, type: r.type };

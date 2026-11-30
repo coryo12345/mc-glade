@@ -11,16 +11,17 @@ import type { HouseShape, TowerShape } from './gen/shapes';
 import { h } from './ui/dom';
 import { MOUSE } from 'three';
 
-export type InteriorTool = 'look' | 'wall' | 'door' | 'stairs' | 'ladder' | 'spiral' | 'erase';
+export type InteriorTool = 'look' | 'wall' | 'door' | 'join' | 'stairs' | 'ladder' | 'spiral' | 'erase';
 
 export const INTERIOR_TOOLS: { id: InteriorTool; label: string; key: string; hint: string }[] = [
   { id: 'look', label: 'Look', key: '1', hint: 'Look around: drag to orbit, scroll to zoom. Click a room name to change what the room is.' },
   { id: 'wall', label: 'Walls', key: '2', hint: 'Drag across the floor to draw a wall. Start on a wall to take it away instead.' },
   { id: 'door', label: 'Doors', key: '3', hint: 'Click a wall: door → open doorway → no door. Works on outside walls too.' },
-  { id: 'stairs', label: 'Stairs', key: '4', hint: 'Press on the floor and drag the way the stairs should climb. Shift keeps the old stairs.' },
-  { id: 'ladder', label: 'Ladder', key: '5', hint: 'Click next to a wall to put a ladder up to the floor above. Shift keeps the old way up.' },
-  { id: 'spiral', label: 'Spiral', key: '6', hint: 'Click the centre of a free 3×3 area for spiral stairs. Click it again to turn it.' },
-  { id: 'erase', label: 'Erase', key: '7', hint: 'Click or drag over walls, doors and stairs to remove them.' },
+  { id: 'join', label: 'Opening', key: '4', hint: 'Click a wall between rooms: open plan → beam → archway → full wall. Changes that whole stretch of wall.' },
+  { id: 'stairs', label: 'Stairs', key: '5', hint: 'Press on the floor and drag the way the stairs should climb. Shift keeps the old stairs.' },
+  { id: 'ladder', label: 'Ladder', key: '6', hint: 'Click next to a wall to put a ladder up to the floor above. Shift keeps the old way up.' },
+  { id: 'spiral', label: 'Spiral', key: '7', hint: 'Click the centre of a free 3×3 area for spiral stairs. Click it again to turn it.' },
+  { id: 'erase', label: 'Erase', key: '8', hint: 'Click or drag over walls, doors and stairs to remove them.' },
 ];
 
 type Building = HouseShape | TowerShape;
@@ -354,6 +355,9 @@ export class InteriorEditor {
       case 'door':
         this.toggleDoor(f, c);
         break;
+      case 'join':
+        this.cycleJoin(f, c);
+        break;
       case 'ladder':
         this.placeLadder(c, at.frac, e.shiftKey);
         break;
@@ -540,6 +544,35 @@ export class InteriorEditor {
       return;
     }
     this.app.setStatus('Click a wall to put a door in it');
+  }
+
+  /** Open up a stretch of wall between rooms (or close it again). */
+  private cycleJoin(f: ResolvedFloor, c: string): void {
+    if (!f.walls.has(c) || f.doors.has(c)) {
+      this.app.setStatus('Click a wall between two rooms');
+      return;
+    }
+    // The straight stretch of wall through this cell, up to doors and junctions.
+    const [x, z] = unck(c);
+    const alongX = f.walls.has(ck(x + 1, z)) || f.walls.has(ck(x - 1, z));
+    const [a, b] = alongX ? (['east', 'west'] as Side[]) : (['south', 'north'] as Side[]);
+    const across = alongX ? (['north', 'south'] as Side[]) : (['east', 'west'] as Side[]);
+    const run = [c];
+    for (const d of [a, b]) {
+      let n = step(c, d);
+      while (f.walls.has(n) && !f.doors.has(n) && !across.some((p) => f.walls.has(step(n, p)))) {
+        run.push(n);
+        n = step(n, d);
+      }
+    }
+    const order = [undefined, 'open', 'beam', 'arch'] as const;
+    const next = order[(order.indexOf(f.joins.get(c) as (typeof order)[number]) + 1) % order.length];
+    const keys = new Set(run.map((r) => this.local(...unck(r)).join(',')));
+    this.editFloor(this.level, (fp) => {
+      fp.joins = (fp.joins ?? []).filter(([jx, jz]) => !keys.has(`${jx},${jz}`));
+      if (next) for (const r of run) fp.joins.push([...this.local(...unck(r)), next]);
+    });
+    this.app.setStatus(next === 'open' ? 'Open plan: no wall here' : next === 'beam' ? 'A beam across the ceiling' : next === 'arch' ? 'A wide archway' : 'Full wall');
   }
 
   /** Stairs being dragged out: from the press point, climbing the way of the drag. */

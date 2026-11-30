@@ -295,7 +295,7 @@ function interiorPanel(app: App): HTMLElement {
       h(
         'button',
         { class: `feature-kind${t.id === ed.tool ? ' active' : ''}`, title: `${t.hint} (${t.key})`, onclick: () => ed.setTool(t.id) },
-        svgIcon(ICONS[t.id === 'wall' ? 'wall' : t.id === 'erase' ? 'erase' : t.id], 20),
+        svgIcon(ICONS[t.id === 'join' ? 'opening' : t.id], 20),
         h('span', null, t.label),
         h('kbd', { class: 'tool-key' }, t.key),
       ),
@@ -379,7 +379,7 @@ function interiorPanel(app: App): HTMLElement {
       h('input', { type: 'checkbox', checked: enabled, onchange: (e: Event) => ed.setEnabled((e.target as HTMLInputElement).checked) }),
       h('span', { class: 'switch' }),
     ),
-    h('p', { class: 'muted small' }, 'PgUp / PgDn: floors · Tab: switch view · 1–7: tools · right-drag to orbit · Esc: done'),
+    h('p', { class: 'muted small' }, 'PgUp / PgDn: floors · Tab: switch view · 1–8: tools · drag to orbit · Esc: done'),
   );
 }
 

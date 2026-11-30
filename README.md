@@ -84,8 +84,10 @@ Every house and tower is furnished inside. Select one and press **Interior** in 
   coloured by what it is.
 - Floors are found from the building itself: every storey, jettied upper floors, and the attic under
   a gable or hip roof. Towers get a floor every six blocks.
-- Each floor is split into rooms (sometimes around an entrance hall), with doors or open doorways so
-  every room can be reached, and a way up: straight stairs along a wall, a ladder (on a wall, or on a
+- Each floor is split into roomy rooms (at least 4 blocks across, sometimes around an entrance
+  hall). Most rooms are divided by walls, with doors or open doorways so every room can be reached;
+  now and then two rooms meet open plan, under a beam, or through a wide archway (never washrooms
+  or bedrooms). Every floor has a way up: straight stairs along a wall, a ladder (on a wall, or on a
   post when there's no wall), or spiral stairs that wind all the way up a tower. Stair openings
   get railings.
 - Rooms are furnished by type: living room (fireplace, sofa, armchairs), kitchen (stove, counter,
@@ -99,10 +101,11 @@ Every house and tower is furnished inside. Select one and press **Interior** in 
 | Look | 1 | Drag to orbit. Click a room's name to change what it is (or set it back to automatic). |
 | Walls | 2 | Drag across the floor to draw a wall; start on a wall to take it away. |
 | Doors | 3 | Click a wall: door → open doorway → none. Outside walls too. |
-| Stairs | 4 | Press and drag the way the stairs climb (Shift keeps the old ones). |
-| Ladder | 5 | Click next to a wall (or anywhere, on a post). |
-| Spiral | 6 | Click the middle of a free 3×3 area; click again to turn it. |
-| Erase | 7 | Remove walls, doors and stairs. |
+| Opening | 4 | Click a wall between rooms: open plan → beam → wide archway → full wall. |
+| Stairs | 5 | Press and drag the way the stairs climb (Shift keeps the old ones). |
+| Ladder | 6 | Click next to a wall (or anywhere, on a post). |
+| Spiral | 7 | Click the middle of a free 3×3 area; click again to turn it. |
+| Erase | 8 | Remove walls, doors and stairs. |
 
 **Randomize** gives a floor (or the whole building) a new automatic layout; **Clear** empties it,
 keeping the stairs, so you can draw your own rooms. **Refurnish** keeps the rooms and picks new

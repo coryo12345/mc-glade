@@ -2,6 +2,7 @@
 // that goes inside (partitions, doors, stairs, furniture, lamps).
 
 import { withProps } from '../../core/blockstate';
+import { hasAxis } from '../context';
 import type { Palette } from '../../core/palette';
 import { packKey, registry } from '../../core/voxels';
 import { clamp, type HouseShape, type TowerShape } from '../shapes';
@@ -57,7 +58,17 @@ export function genInterior(s: HouseShape | TowerShape, space: Space, palette: P
       const [x, z] = unck(c);
       const h = f.level.head.get(c) ?? f.level.height;
       const door = f.doors.get(c);
-      for (let dy = door ? 2 : 0; dy < h; dy++) group([[x, y + dy, z, kit.wall(x, y + dy, z)]]);
+      const join = door ? undefined : f.joins.get(c);
+      if (join === 'open') continue;
+      if (join === 'beam') {
+        // A timber beam under the ceiling, running along the join.
+        const alongX = f.joins.has(`${x + 1},${z}`) || f.joins.has(`${x - 1},${z}`);
+        group([[x, y + h - 1, z, hasAxis(kit.beam) ? withProps(kit.beam, { axis: alongX ? 'x' : 'z' }) : kit.beam]]);
+        continue;
+      }
+      // An arch: wall above head height only.
+      const from = door || join === 'arch' ? 2 : 0;
+      for (let dy = from; dy < h; dy++) group([[x, y + dy, z, kit.wall(x, y + dy, z)]]);
       if (door && !door.open) {
         const base = { facing: door.facing, hinge: rnd() < 0.5 ? 'left' : 'right', open: 'false', powered: 'false' };
         group([

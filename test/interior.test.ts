@@ -24,7 +24,16 @@ function build(shapes: Shape[]) {
 /** Rooms reachable through doors from the floor's entrances (or stair ends). */
 function unreachable(f: ResolvedFloor): number {
   const adj = new Map<number, Set<number>>();
-  for (const [c, d] of f.doors) {
+  // Open joins between rooms (no wall) count like doors.
+  const ways: [string, { exterior: boolean; facing: 'north' | 'south' | 'east' | 'west' }][] = [
+    ...[...f.doors].map(([c, d]) => [c, d] as [string, { exterior: boolean; facing: 'north' | 'south' | 'east' | 'west' }]),
+    ...[...f.joins.keys()].map((c) => {
+      const [x, z] = unck(c);
+      const facing = f.roomOf.has(ck(x, z + 1)) && f.roomOf.has(ck(x, z - 1)) ? 'south' : 'east';
+      return [c, { exterior: false, facing }] as [string, { exterior: boolean; facing: 'north' | 'south' | 'east' | 'west' }];
+    }),
+  ];
+  for (const [c, d] of ways) {
     if (d.exterior) continue;
     const dir = d.facing;
     const back = { north: 'south', south: 'north', east: 'west', west: 'east' } as const;

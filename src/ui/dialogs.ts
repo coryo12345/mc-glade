@@ -381,7 +381,7 @@ export function helpDialog(): void {
     ['Alt+click', 'Pick block (Block tool)'],
     ['G', 'Toggle grid'],
     ['M', 'Walk mode: WASD, Space jump (twice to fly), Shift sneak, W twice or R to sprint, right-click doors, Esc to pause'],
-    ['I', 'Interior of the selected house or tower: Tab switches dollhouse / floor plan, PgUp/PgDn floors, 1–7 tools, Esc done'],
+    ['I', 'Interior of the selected house or tower: Tab switches dollhouse / floor plan, PgUp/PgDn floors, 1–8 tools, Esc done'],
   ];
   modal(
     'Controls',

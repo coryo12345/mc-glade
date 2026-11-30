@@ -47,6 +47,8 @@ export interface Kit {
   light: string;
   stone: string;
   post: string;
+  /** Ceiling beams between rooms. */
+  beam: string;
   wall: (x: number, y: number, z: number) => string;
   carpets: (room: number) => [string, string];
 }
@@ -75,6 +77,7 @@ export function makeKit(palette: Palette, seed: number): Kit {
     light: /lantern/.test(blockName(light)) ? light : mc('lantern'),
     stone: pick('foundation', mc('cobblestone')),
     post: hasAxis(accent) ? withProps(accent, { axis: 'y' }) : accent,
+    beam: hasAxis(accent) ? accent : mc(`stripped_${wood === 'crimson' || wood === 'warped' ? `${wood}_stem` : wood === 'bamboo' ? 'bamboo_block' : `${wood}_log`}`),
     wall: (x, y, z) => (wallFromPalette ? canonical(picker.pick('wall', x, y, z, planks)) : planks),
     carpets: (room) => CARPET_PAIRS[(shift + room * 5) % CARPET_PAIRS.length],
   };
@@ -168,7 +171,7 @@ export class RoomFurnisher {
   wallAt(c: string, d: Side): boolean {
     const n = step(c, d);
     if (this.room.set.has(n)) return false;
-    if (this.f.doors.has(n)) return false;
+    if (this.f.doors.has(n) || this.f.joins.has(n)) return false;
     if (this.f.walls.has(n)) return true;
     if (this.f.level.cells.has(n)) return false;
     const [x, z] = unck(n);

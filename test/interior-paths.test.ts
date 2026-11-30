@@ -101,11 +101,13 @@ describe('turrets', () => {
           const r = b.interiorOf('h')!;
           const cx = at;
           const cz = 9;
+          const holes = new Set(r.floors.flatMap((f) => f.up.flatMap((st) => st.holes.map(([x, , z]) => `${x},${z},${f.level.index + 1}`))));
           for (const l of r.levels.slice(level - 1)) {
             for (let dx = -radius + 1; dx < radius; dx++) {
               for (let dz = -radius + 1; dz < radius; dz++) {
                 if (dx * dx + dz * dz >= (radius - 0.5) ** 2) continue;
                 const [x, z] = [cx + dx, cz + dz];
+                if (holes.has(`${x},${z},${l.index}`)) continue;
                 expect(w.has(x, l.y - 1, z) || w.has(x, l.y, z), `${l.name} ${x},${z} (level ${level}, at ${at}, r ${radius})`).toBe(true);
               }
             }
