@@ -713,3 +713,15 @@ describe('bay windows and flower boxes', () => {
     expect(before).toBeGreaterThan(boxes);
   });
 });
+
+describe('turret flag', () => {
+  const wool = (flag: boolean) => {
+    const s = { ...(defaultsFor('house', pid) as HouseShape), x0: 0, z0: 0, x1: 8, z1: 6, seed: 1, floors: 2, details: 'cozy' as const, features: [defaultFeature('turret', { id: 't', side: 'south', at: 0, flag })] };
+    const { world } = build(s);
+    return [...world.blocks.values()].filter((id) => /_wool$/.test(blockName(registry.state(id)))).length;
+  };
+  it('flies a pennant when on and none when off', () => {
+    expect(wool(true)).toBe(9);
+    expect(wool(false)).toBe(0);
+  });
+});

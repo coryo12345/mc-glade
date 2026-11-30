@@ -2,7 +2,7 @@ import { dirFromVector, withProps } from '../core/blockstate';
 import { hash3 } from '../core/rng';
 import { packKey } from '../core/voxels';
 import type { GenContext } from './context';
-import { applyWeathering, standing, WOOL_COLORS } from './decor';
+import { applyWeathering, standing } from './decor';
 import { clamp, type TowerShape } from './shapes';
 
 export function inDisk(dx: number, dz: number, r: number): boolean {
@@ -29,7 +29,7 @@ export function ringCells(r: number): [number, number][] {
  * `hollow`: no interior floors and no clearing of the inside (for turrets built into another
  * building, whose floors should stay).
  */
-export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean; plinth?: boolean } = {}): void {
+export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean; plinth?: boolean; flag?: boolean } = {}): void {
   const plinth = opts.plinth ?? true;
   const r = clamp(s.radius, 1, 16);
   const h = clamp(s.height, 3, 96);
@@ -98,8 +98,8 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean;
   }
 
   const yTop = by + h;
-  const finish = (poleBase: number) => {
-    if (s.details) flag(g, cx, poleBase, cz, s.seed);
+  const finish = (poleBase: number, pole: number) => {
+    if (opts.flag ?? s.details) flag(g, cx, poleBase, cz, s.seed, pole);
     applyWeathering(g, s.weathering, by);
   };
   g.trace = g.out.roof;
@@ -115,7 +115,8 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean;
       }
     }
     g.trace = null;
-    finish(yTop);
+    // A taller pole on a flat roof, so the flag clears the battlements.
+    finish(yTop, 5);
     return;
   }
 
@@ -155,15 +156,39 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean;
   g.set(cx, y, cz, g.role('roofBlock', cx, y, cz, 'minecraft:deepslate_tiles'));
   g.set(cx, y + 1, cz, g.role('fence', cx, y + 1, cz, 'minecraft:cobblestone_wall'));
   g.trace = null;
-  finish(y + 2);
+  finish(y + 2, 4);
 }
 
-/** A pole with a two-block wool pennant; colour varies per tower. */
-function flag(g: GenContext, x: number, y: number, z: number, seed: number): void {
+/** Two-colour combinations for flags (field, stripe). */
+const FLAG_COLORS: [string, string][] = [
+  ['red', 'yellow'],
+  ['blue', 'white'],
+  ['white', 'red'],
+  ['purple', 'yellow'],
+  ['green', 'white'],
+  ['black', 'yellow'],
+  ['light_blue', 'white'],
+  ['red', 'white'],
+  ['cyan', 'orange'],
+  ['yellow', 'blue'],
+];
+
+/**
+ * A flagpole with a pointed finial and a tapering two-colour pennant flying from its top,
+ * pointing away in a direction (and colours) that vary per tower.
+ */
+function flag(g: GenContext, x: number, y: number, z: number, seed: number, height: number): void {
   const pole = withProps(g.role('fence', x, y, z, 'minecraft:oak_fence'), {});
-  for (let i = 0; i < 3; i++) g.set(x, y + i, z, pole);
-  const wool = WOOL_COLORS[hash3(x, y, z, seed) % WOOL_COLORS.length];
-  g.set(x + 1, y + 2, z, wool);
-  g.set(x + 2, y + 2, z, wool);
-  g.set(x + 1, y + 1, z, wool);
+  for (let i = 0; i < height; i++) g.set(x, y + i, z, pole);
+  g.set(x, y + height, z, 'minecraft:lightning_rod[facing=up,powered=false,waterlogged=false]');
+  const hsh = hash3(x, y, z, seed);
+  const [vx, vz] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[hsh % 4];
+  const [field, stripe] = FLAG_COLORS[(hsh >>> 2) % FLAG_COLORS.length].map((c) => `minecraft:${c}_wool`);
+  // Rows from the top of the pole down: long field, stripe, short field: a pennant tapering away.
+  const rows: [number, number, string][] = [
+    [height - 1, 4, field],
+    [height - 2, 3, stripe],
+    [height - 3, 2, field],
+  ];
+  for (const [dy, len, wool] of rows) for (let k = 1; k <= len; k++) g.set(x + vx * k, y + dy, z + vz * k, wool);
 }

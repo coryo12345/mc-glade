@@ -36,6 +36,8 @@ export interface Feature {
   railing: boolean;
   door: boolean;
   roof: 'cone' | 'crenellated' | 'flat';
+  /** Turret: a flag on top. */
+  flag: boolean;
 }
 
 type HostKind = 'house' | 'tower';
@@ -112,8 +114,9 @@ export const FEATURE_KINDS: FeatureKindInfo[] = [
       LEVEL(1),
       { key: 'height', label: 'Rise above eaves', type: 'int', min: 1, max: 16 },
       { key: 'roof', label: 'Roof', type: 'select', options: ['cone', 'crenellated', 'flat'] },
+      { key: 'flag', label: 'Flag', type: 'bool' },
     ],
-    defaults: { radius: 2, level: 2, height: 6, roof: 'cone' },
+    defaults: { radius: 2, level: 2, height: 6, roof: 'cone', flag: true },
   },
   {
     id: 'gallery',
@@ -145,6 +148,7 @@ export function defaultFeature(kind: FeatureKind, over: Partial<Feature> = {}): 
     railing: true,
     door: true,
     roof: 'cone',
+    flag: true,
     ...FEATURE_INFO[kind].defaults,
     ...over,
   };
@@ -771,7 +775,7 @@ function turret(g: GenContext, h: HouseHost, f: Feature): boolean {
   };
   const span = g.span;
   // A turret starting on an upper floor has no stone plinth halfway up the house.
-  genTower(ts, g, { hollow: true, plinth: L === 0 });
+  genTower(ts, g, { hollow: true, plinth: L === 0, flag: f.flag !== false });
   // Corbelling: an inverted cone of stairs under a turret that starts above the ground.
   if (L > 0) {
     g.span = span;

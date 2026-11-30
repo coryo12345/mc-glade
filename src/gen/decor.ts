@@ -155,4 +155,3 @@ export function standing(light: string): string {
   return /lantern/.test(blockName(light)) ? withProps(light, { hanging: 'false', waterlogged: 'false' }) : light;
 }
 
-export const WOOL_COLORS = ['red', 'blue', 'yellow', 'white', 'light_blue', 'orange', 'purple', 'lime'].map((c) => mc(`${c}_wool`));
