@@ -21,6 +21,8 @@ export interface ShapeOutput {
    * merge into one: walls open up and roofs intersect.
    */
   interior: Set<number>;
+  /** Roof (and chimney) cells: never opened up when buildings are joined. */
+  roof: Set<number>;
 }
 
 const AXIS_BLOCK = /(_log|_wood|_stem|_hyphae|basalt|_pillar|hay_block|bone_block|chain)$/;
@@ -31,7 +33,7 @@ export function hasAxis(state: string): boolean {
 }
 
 export class GenContext {
-  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set() };
+  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set(), roof: new Set() };
   /** Vertical extent [bottom, top] that gradient palettes are stretched over. */
   span: [number, number] | null = null;
   /** When set, every key written with `set` is recorded (used to keep roof cells out of interiors). */

@@ -88,6 +88,50 @@ export interface BuildResult {
   feature: Map<number, string>;
 }
 
+/**
+ * A lower roof's edge (verge or eave) that ends up as a single row of stairs standing in front of
+ * a neighbouring building's wall is removed, so the neighbour's wall shows cleanly behind the
+ * joined roofs instead of a line of stairs stuck to it.
+ */
+function trimRoofEdges(
+  world: VoxelWorld,
+  owner: Map<number, string>,
+  inside: Map<number, string | string[]>,
+  roofs: { has(k: number): boolean },
+  outs: { id: string; out: ShapeOutput }[],
+  partShape: Map<string, string>,
+  covered: Map<number, [number, string]>,
+): void {
+  const DX = packKey(1, 0, 0) - packKey(0, 0, 0);
+  const DZ = packKey(0, 0, 1) - packKey(0, 0, 0);
+  const buildings = new Set(outs.filter((o) => o.out.interior.size).map((o) => o.id));
+  const shapeOf = (id: string) => partShape.get(id) ?? id;
+  const outdoors = (c: number) => !world.blocks.has(c) && !inside.has(c);
+  const drop: number[] = [];
+  for (const { id, out } of outs) {
+    for (const k of out.roof) {
+      if (owner.get(k) !== id) continue;
+      for (const d of [DX, -DX, DZ, -DZ]) {
+        const back = owner.get(k - d);
+        if (back === undefined || !buildings.has(back) || shapeOf(back) === shapeOf(id)) continue;
+        if (roofs.has(k - d) || inside.has(k - d) || !outdoors(k + d)) continue;
+        drop.push(k);
+        break;
+      }
+    }
+  }
+  for (const k of drop) {
+    const under = covered.get(k);
+    if (under) {
+      world.blocks.set(k, under[0]);
+      owner.set(k, under[1]);
+    } else {
+      world.blocks.delete(k);
+      owner.delete(k);
+    }
+  }
+}
+
 /** Composes shapes + manual edits into a world, caching per-shape generation. */
 export class SceneBuilder {
   private cache = new Map<string, { key: string; parts: Part[] }>();
@@ -136,7 +180,15 @@ export class SceneBuilder {
       return c !== undefined && (typeof c === 'string' ? c !== id : !c.includes(id));
     };
 
+    // Building parts (anything with an interior): features never overwrite or clear these
+    // unless they belong to their own building.
+    const buildingParts = new Set(outs.filter((o) => o.out.interior.size).map((o) => o.id));
+    const partOut = new Map(outs.map((o) => [o.id, o.out]));
+    const foreignBuilding = (o: string | undefined, self: string) => o !== undefined && buildingParts.has(o) && (partShape.get(o) ?? o) !== (partShape.get(self) ?? self);
+    // Blocks of another building that something replaced, so trimming can put them back.
+    const covered = new Map<number, [number, string]>();
     for (const { id: shapeId, out } of outs) {
+      const host = partFeature.has(shapeId) ? partShape.get(shapeId) : undefined;
       for (const [k, id] of out.soft) {
         if (!world.blocks.has(k) && !blocked(k, shapeId)) {
           world.blocks.set(k, id);
@@ -145,6 +197,14 @@ export class SceneBuilder {
       }
       for (const [k, id] of out.hard) {
         if (blocked(k, shapeId)) continue;
+        if (host !== undefined) {
+          const o = owner.get(k);
+          if (o !== undefined && partShape.get(o) !== host && buildingParts.has(o)) continue;
+        }
+        const prev = owner.get(k);
+        // Where one building's roof meets another's wall, the wall wins (the roof dies into it).
+        if (id !== 0 && out.roof.has(k) && foreignBuilding(prev, shapeId) && !partOut.get(prev!)!.roof.has(k)) continue;
+        if (prev !== undefined && foreignBuilding(prev, shapeId)) covered.set(k, [world.blocks.get(k)!, prev]);
         if (id === 0) {
           world.blocks.delete(k);
           owner.delete(k);
@@ -155,7 +215,12 @@ export class SceneBuilder {
       }
     }
     for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
-    if (inside.size) this.openSharedWalls(world, owner, inside);
+    // Is the block now at this cell part of its owner's roof?
+    const roofs = { has: (k: number) => partOut.get(owner.get(k) ?? '')?.roof.has(k) ?? false };
+    if (inside.size) {
+      this.openSharedWalls(world, owner, inside, roofs);
+      trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
+    }
 
     // Effects tied to a block (lit windows, chimney smoke) disappear with it.
     const fx: Fx[] = [];
@@ -189,9 +254,11 @@ export class SceneBuilder {
   /**
    * Buildings that share a wall line, or stand wall to wall, are joined: wall cells (one or two
    * thick) with one building's interior on one side and another building's on the other are
-   * removed, or patched with floor where floors meet on both sides.
+   * removed, or patched with floor where floors meet on both sides. Roof cells, walls with a
+   * floor or roof on only one side, and walls that touch open air sideways (where two round
+   * towers meet) are left alone, so joining never punches a hole to the outside.
    */
-  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>): void {
+  private openSharedWalls(world: VoxelWorld, owner: Map<number, string>, inside: Map<number, string | string[]>, roofs: { has(k: number): boolean }): void {
     const solid = (k: number) => {
       const id = world.blocks.get(k);
       return id !== undefined && (this.isSolid ?? heuristicIsSolid)(registry.state(id));
@@ -203,22 +270,31 @@ export class SceneBuilder {
     const other = (a: string[], k: number) => inside.has(k) && ids(k).some((id) => !a.includes(id));
     const DX = packKey(1, 0, 0) - packKey(0, 0, 0);
     const DZ = packKey(0, 0, 1) - packKey(0, 0, 0);
+    const outdoors = (c: number) => !inside.has(c) && !world.blocks.has(c);
+    const exposed = (c: number, d: number) => {
+      const p = d === DX || d === -DX ? DZ : DX;
+      return outdoors(c + p) || outdoors(c - p);
+    };
     const open = new Map<number, number>();
     for (const k of inside.keys()) {
       const a = ids(k);
       for (const d of [DX, -DX, DZ, -DZ]) {
         const n1 = k + d;
-        if (inside.has(n1) || !owner.has(n1)) continue;
+        if (inside.has(n1) || !owner.has(n1) || roofs.has(n1)) continue;
         const n2 = n1 + d;
         let far = -1;
         let thick = false;
         if (other(a, n2)) far = n2;
-        else if (!inside.has(n2) && owner.has(n2) && other(a, n2 + d)) {
+        else if (!inside.has(n2) && owner.has(n2) && !roofs.has(n2) && other(a, n2 + d)) {
           far = n2 + d;
           thick = true;
         }
         if (far < 0) continue;
-        const fill = solid(k) && solid(far) ? k : -1;
+        if (exposed(n1, d) || (thick && exposed(n2, d))) continue;
+        // A floor (or roof fill) on one side only: keep the wall rather than leave a gap.
+        const sa = solid(k);
+        if (sa !== solid(far)) continue;
+        const fill = sa ? k : -1;
         open.set(n1, fill);
         if (thick) open.set(n2, fill);
       }

@@ -99,6 +99,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
     if (s.details) flag(g, cx, poleBase, cz, s.seed);
     applyWeathering(g, s.weathering, by);
   };
+  g.trace = g.out.roof;
   if (s.roof === 'flat' || s.roof === 'crenellated') {
     for (const [dx, dz] of disk) g.set(cx + dx, yTop - 1, cz + dz, g.role('floor', cx + dx, yTop - 1, cz + dz, 'minecraft:spruce_planks'));
     for (const [dx, dz] of ring) {
@@ -110,6 +111,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
         if ((x + z) % 2 === 0) g.set(x, yTop + 1, z, g.role('wall', x, yTop + 1, z, 'minecraft:stone_bricks'));
       }
     }
+    g.trace = null;
     finish(yTop);
     return;
   }
@@ -144,6 +146,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean 
   }
   g.set(cx, y, cz, g.role('roofBlock', cx, y, cz, 'minecraft:deepslate_tiles'));
   g.set(cx, y + 1, cz, g.role('fence', cx, y + 1, cz, 'minecraft:cobblestone_wall'));
+  g.trace = null;
   finish(y + 2);
 }
 

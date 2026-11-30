@@ -418,3 +418,80 @@ describe('shuffle style', () => {
     }
   });
 });
+
+describe('merge regressions', () => {
+  const mk = (id: string, over: Partial<HouseShape>): HouseShape => ({
+    ...(defaultsFor('house', pid) as HouseShape),
+    id,
+    seed: 3,
+    details: 'plain',
+    door: false,
+    chimney: false,
+    weathering: 0,
+    ...over,
+  });
+  const tower = (id: string, cx: number, cz: number, radius: number, height: number) =>
+    ({ ...(defaultsFor('tower', pid) as Shape), id, cx, cz, radius, height, weathering: 0, details: false, door: false, windows: false }) as Shape;
+
+  it('keeps the eave of a lower house that touches a taller one', () => {
+    // Ridges run along x, so the houses meet eave side to eave side.
+    const low = mk('a', { x0: 0, z0: 0, x1: 8, z1: 6, roofAxis: 'x', floors: 1 });
+    const high = mk('b', { x0: 0, z0: 7, x1: 8, z1: 13, roofAxis: 'x', floors: 3 });
+    const { world } = build(low, high);
+    for (let x = 1; x < 8; x++) {
+      // The low roof's stair over its south wall line (z=6) at the eave height.
+      expect(world.get(x, 5, 6), `x=${x}`).toBeTruthy();
+    }
+  });
+
+  it('does not open the outside seam where two round towers meet', () => {
+    const { world } = build(tower('t1', 34, 24, 4, 14), tower('t2', 40, 26, 3, 20));
+    // (37, y, 27) is wall of both towers, next to open air at (37, y, 28).
+    for (let y = 1; y < 12; y++) expect(world.get(37, y, 27), `y=${y}`).toBeTruthy();
+  });
+
+  it('never turns a wall into floor planks next to another roof', () => {
+    const { world } = build(tower('t1', 34, 24, 4, 14), tower('t2', 40, 26, 3, 20));
+    const floor = world.get(38, 17, 26);
+    expect(world.get(37, 17, 26)).not.toBe(floor);
+  });
+});
+
+describe('feature clearing', () => {
+  it("a porch doesn't cut into the next building's wall", () => {
+    const base = { ...(defaultsFor('house', pid) as HouseShape), seed: 3, details: 'plain' as const, door: false, chimney: false, weathering: 0 };
+    const neighbour = { ...base, id: 'n', x0: 0, z0: 9, x1: 10, z1: 15 };
+    const withPorch = { ...base, id: 'p', x0: 0, z0: 0, x1: 10, z1: 6, features: [defaultFeature('porch', { side: 'south', at: 5, width: 5, depth: 3 })] };
+    // The porch (depth 3, z=7..9) reaches the neighbour's north wall at z=9.
+    const { world } = build(neighbour, withPorch);
+    for (let x = 3; x <= 7; x++) expect(world.get(x, 1, 9), `x=${x}`).toBeTruthy();
+  });
+});
+
+describe('roof edges against a taller neighbour', () => {
+  it("removes a lower roof's verge standing in front of the neighbour's gable", () => {
+    const base = { ...(defaultsFor('house', pid) as HouseShape), seed: 3, details: 'plain' as const, door: false, chimney: false, weathering: 0, roofAxis: 'z' as const };
+    const low = { ...base, id: 'a', x0: 0, z0: 0, x1: 8, z1: 8, floors: 1 };
+    const high = { ...base, id: 'b', x0: 9, z0: 0, x1: 17, z1: 8, floors: 3 };
+    const { world, owner } = build(low, high);
+    // Low house's front verge (z = 9) over the neighbour's footprint (x = 9, 10) is gone…
+    for (let y = 0; y < 20; y++) for (const x of [9, 10]) if (world.get(x, y, 9)) expect(owner.get(packKey(x, y, 9)), `${x},${y}`).toBe('b');
+    // …while its own verge stays.
+    let own = 0;
+    for (let y = 0; y < 20; y++) if (owner.get(packKey(4, y, 9)) === 'a') own++;
+    expect(own).toBeGreaterThan(0);
+  });
+});
+
+describe('roofs meeting walls', () => {
+  it("a neighbour's eave never replaces a jettied house's wall or corner post", () => {
+    const base = { ...(defaultsFor('house', pid) as HouseShape), seed: 3, details: 'plain' as const, door: false, chimney: false, weathering: 0, roofAxis: 'z' as const };
+    const jettied = { ...base, id: 'j', x0: 9, z0: 20, x1: 17, z1: 28, floors: 3, jetty: true };
+    const low = { ...base, id: 'l', x0: 18, z0: 20, x1: 24, z1: 28, floors: 1 };
+    const { world, owner } = build(jettied, low);
+    for (let y = 4; y <= 10; y++) {
+      expect(owner.get(packKey(18, y, 19)), `corner y=${y}`).toBe('j');
+      expect(isStairs(world.get(17, y, 19) ?? ''), `wall y=${y}`).toBe(false);
+    }
+  });
+});

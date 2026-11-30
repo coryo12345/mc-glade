@@ -292,6 +292,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
     g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: roofPeak + 3.2, z: cz + 0.5, at: packKey(cx, roofPeak + 2, cz) });
   }
   g.trace = null;
+  for (const k of roofCells) g.out.roof.add(k);
   g.span = wallSpan;
 
   // Interior volume: everything strictly inside the walls, from the ground floor up to the
@@ -374,7 +375,7 @@ export function jettyBrackets(g: GenContext, s: HouseShape): void {
       const onZ = z === z0 || z === z1;
       if (onX === onZ || (x + z) % 2 !== 0) continue; // edges only, not corners; every other block
       const facing: Dir = z === z0 ? 'south' : z === z1 ? 'north' : x === x0 ? 'east' : 'west';
-      g.set(x, y, z, withProps(g.role('roofStairs', x, y, z, F.stairs), { facing, half: 'top', waterlogged: 'false' }));
+      g.soft(x, y, z, withProps(g.role('roofStairs', x, y, z, F.stairs), { facing, half: 'top', waterlogged: 'false' }));
     }
   }
 }

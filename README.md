@@ -108,7 +108,11 @@ inside that volume is left out. As a result:
   poking through it, and a tower rises out of a roof;
 - buildings sharing a wall line, or standing wall to wall, lose the wall between them, with the floor
   patched where floors meet on both sides;
-- garden walls, paths and plants that run into a building stop at its walls.
+- garden walls, paths and plants that run into a building stop at its walls;
+- where a lower roof meets a taller neighbour's wall, the roof stops at the wall instead of cutting
+  into it, and any roof edge left standing in front of the neighbour's wall is trimmed away;
+- openings are only made between rooms: never through roofs, never where a floor meets a room at a
+  different height, and never where the wall touches open air (as where two round towers meet).
 
 Where the interiors themselves overlap (for example, floors at different heights), shapes later in
 the scene list win. Use the ↑/↓ buttons to reorder them.
