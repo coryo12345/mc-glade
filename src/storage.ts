@@ -6,8 +6,36 @@ const K_SCENE = 'mcglade.scene';
 const K_PALETTES = 'mcglade.palettes';
 const K_SETTINGS = 'mcglade.settings';
 /** Preset ids the user has already been given (new presets get added to saved palettes once). */
-const K_PRESETS_SEEN = 'mcglade.presetsSeen';
-const ORIGINAL_PRESETS = ['preset-oak-cottage', 'preset-stone-castle', 'preset-desert', 'preset-cherry', 'preset-nordic', 'preset-gothic', 'preset-brick-harbor'];
+/** Built-in presets the user deleted on purpose (so they don't come back on reload). */
+const K_PRESETS_DELETED = 'mcglade.presetsDeleted';
+
+function deletedPresets(): string[] {
+  try {
+    const s = JSON.parse(localStorage.getItem(K_PRESETS_DELETED) || '[]');
+    return Array.isArray(s) ? s.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remember that a built-in preset was deleted, so it stays deleted. */
+export function markPresetDeleted(id: string): void {
+  if (!PRESET_PALETTES.some((p) => p.id === id)) return;
+  try {
+    localStorage.setItem(K_PRESETS_DELETED, JSON.stringify([...new Set([...deletedPresets(), id])]));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
+/** Forget deletions ("Reset presets" brings every preset back). */
+export function clearDeletedPresets(): void {
+  try {
+    localStorage.removeItem(K_PRESETS_DELETED);
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface Settings {
   mcDir: string;
@@ -45,17 +73,11 @@ export function loadPalettes(): Palette[] {
     if (Array.isArray(raw) && raw.length) {
       const list = raw.map(normalizePalette);
       // Add presets introduced since the palettes were saved, but not ones the user deleted.
-      let seen: string[] | null = null;
-      try {
-        const s = JSON.parse(localStorage.getItem(K_PRESETS_SEEN) || 'null');
-        if (Array.isArray(s)) seen = s;
-      } catch {
-        /* ignore */
-      }
-      // Palettes saved before this key existed had the original seven presets.
-      seen ??= ORIGINAL_PRESETS;
+      const deleted = deletedPresets();
+      let added = false;
       PRESET_PALETTES.forEach((p, i) => {
-        if (seen!.includes(p.id) || list.some((q) => q.id === p.id)) return;
+        if (deleted.includes(p.id) || list.some((q) => q.id === p.id)) return;
+        added = true;
         // Insert next to the preset it follows in the built-in order, so new presets near the
         // top of the list also show up near the top of yours.
         let at = 0;
@@ -68,22 +90,14 @@ export function loadPalettes(): Palette[] {
         }
         list.splice(at, 0, normalizePalette(JSON.parse(JSON.stringify(p))));
       });
-      markPresetsSeen();
+      // Save straight away, so the new presets are part of the saved list from now on.
+      if (added) savePalettes(list);
       return list;
     }
   } catch {
     /* fall through */
   }
-  markPresetsSeen();
   return JSON.parse(JSON.stringify(PRESET_PALETTES));
-}
-
-function markPresetsSeen(): void {
-  try {
-    localStorage.setItem(K_PRESETS_SEEN, JSON.stringify(PRESET_PALETTES.map((p) => p.id)));
-  } catch {
-    /* storage full or unavailable */
-  }
 }
 
 export function savePalettes(p: Palette[]): void {

@@ -146,23 +146,27 @@ describe('normalizePalette weights', () => {
 });
 
 describe('preset upgrades', () => {
-  it('adds new presets next to their neighbours, but not deleted ones', async () => {
+  it('adds new presets next to their neighbours, keeps them across reloads, and respects deletions', async () => {
     const store = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage = {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => store.set(k, v),
       removeItem: (k: string) => store.delete(k),
     };
-    const { loadPalettes } = await import('../src/storage');
+    const { loadPalettes, markPresetDeleted } = await import('../src/storage');
     const ids = PRESET_PALETTES.map((p) => p.id);
-    // A user from before the medieval presets, who deleted Desert Sandstone and added their own.
-    const old = PRESET_PALETTES.filter((p) => !p.id.match(/market|cobble-spruce|burgher|thatch|tuff|royal|desert/));
+    // An older save: only some presets, plus one of the user's own. The old "seen" key that hid
+    // presets after the first reload is ignored.
+    const old = PRESET_PALETTES.filter((p) => !p.id.match(/market|cobble-spruce|burgher|thatch|tuff|royal|timber|fieldstone|desert/));
     store.set('mcglade.palettes', JSON.stringify([...old, { ...PRESET_PALETTES[0], id: 'mine', name: 'Mine' }]));
-    store.set('mcglade.presetsSeen', JSON.stringify(ids.filter((id) => !id.match(/market|cobble-spruce|burgher|thatch|tuff|royal/))));
-    const list = loadPalettes().map((p) => p.id);
-    expect(list.slice(0, 8)).toEqual(ids.slice(0, 8));
-    expect(list).not.toContain('preset-desert');
-    expect(list[list.length - 1]).toBe('mine');
+    store.set('mcglade.presetsSeen', JSON.stringify(ids));
+    markPresetDeleted('preset-desert');
+    const first = loadPalettes().map((p) => p.id);
+    expect(first.slice(0, 10)).toEqual(ids.slice(0, 10));
+    expect(first).not.toContain('preset-desert');
+    expect(first[first.length - 1]).toBe('mine');
+    // Reloading keeps them (this used to lose every preset added on the previous load).
+    expect(loadPalettes().map((p) => p.id)).toEqual(first);
     delete (globalThis as { localStorage?: unknown }).localStorage;
   });
 });

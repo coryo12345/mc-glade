@@ -3,7 +3,7 @@ import { blockName, isDoor, parseState } from '../core/blockstate';
 import { clonePalette, normalizePalette, PRESET_PALETTES, ROLE_INFO, ROLE_MODES, ROLES, type RoleKey, type RoleMode } from '../core/palette';
 import { newId } from '../gen/shapes';
 import { fetchInstallInfo, type InstallInfo, loadFromFiles, loadFromInstall } from '../mc/loader';
-import { downloadBlob, pickFiles } from '../storage';
+import { clearDeletedPresets, downloadBlob, markPresetDeleted, pickFiles } from '../storage';
 import { clear, h, ICONS, svgIcon } from './dom';
 import { blockIcon } from './icons';
 import { blockPicker, modal, prettyName, toast } from './widgets';
@@ -253,6 +253,7 @@ export function paletteDialog(app: App, focusId?: string): void {
         if (app.palettes.length <= 1) return toast('Keep at least one palette.');
         if (!confirm(`Delete palette "${current.name}"? Shapes using it fall back to the first palette.`)) return;
         app.palettes = app.palettes.filter((p) => p !== current);
+        markPresetDeleted(current.id);
         current = app.palettes[0];
         if (!app.palette(app.activePaletteId)) app.activePaletteId = current.id;
         app.savePalettes();
@@ -283,18 +284,16 @@ export function paletteDialog(app: App, focusId?: string): void {
     }, 'Import'),
     h('button', {
       onclick: () => {
-        for (const preset of PRESET_PALETTES) {
-          const i = app.palettes.findIndex((p) => p.id === preset.id);
-          const copy = clonePalette(preset);
-          if (i === -1) app.palettes.push(copy);
-          else app.palettes[i] = copy;
-        }
+        clearDeletedPresets();
+        // Built-in presets first, in their usual order, then your own palettes.
+        const own = app.palettes.filter((p) => !PRESET_PALETTES.some((q) => q.id === p.id));
+        app.palettes = [...PRESET_PALETTES.map((p) => clonePalette(p)), ...own];
         current = app.palette(current.id) ?? app.palettes[0];
         app.savePalettes();
         renderList();
         renderEditor();
       },
-      title: 'Restore the built-in palettes to their original contents',
+      title: 'Bring back every built-in palette, with its original contents (your own palettes are kept)',
     }, 'Reset presets'),
   );
 

@@ -150,15 +150,18 @@ Each role also has a **mix mode** that controls shading:
 
 
 Open **Palettes** to edit them. You can add any block from your Minecraft version (searchable, with
-icons), set weights and mix modes, duplicate presets, and import/export palettes as JSON. Twenty-three
+icons), set weights and mix modes, duplicate presets, and import/export palettes as JSON. Thirty-two
 presets are included: Oak Cottage, Stone Castle, then six medieval town and village palettes (Market
 Town with plaster, dark oak beams and brick-tile roofs; Cobble & Spruce Village with fieldstone fading
 into boards; Burgher's Row with a stone course fading into brick; Thatch Hamlet with cob walls and
-thatch; Tuff Stronghold; Royal Capital with pale stone and teal roofs), then Desert Sandstone, Cherry
+thatch; Tuff Stronghold; Royal Capital with pale stone and teal roofs), nine stone-and-timber
+palettes (Stone & Timber Inn, Fieldstone Farmhouse, Granite & Spruce, Northern Fort, Ashen Keep, Mossy
+Abbey, Oak Longhouse, Cobbled Smithy, Birch & Diorite Chapel), then Desert Sandstone, Cherry
 Blossom, Nordic Sod, Deepslate Gothic, Brick Harbor, Mediterranean Villa, Mesa Adobe (banded terracotta), Overgrown Keep (moss fading
 up the walls), Copper Workshop (patina gradient roof), Mangrove Stilt, Pale Manor, Bamboo Hut, Nether
 Bastion, End City and Prismarine Atlantis. Presets added in an update show up in your palette list
-automatically. Edits update the 3D view live. Blocks that don't exist in the loaded version are
+automatically, next to their neighbours; presets you delete stay deleted until you press **Reset
+presets**, which brings every built-in palette back (your own palettes are kept). Edits update the 3D view live. Blocks that don't exist in the loaded version are
 outlined red.
 
 ## Export
