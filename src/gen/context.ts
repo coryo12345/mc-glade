@@ -23,6 +23,11 @@ export interface ShapeOutput {
   interior: Set<number>;
   /** Roof (and chimney) cells: never opened up when buildings are joined. */
   roof: Set<number>;
+  /**
+   * Decorations (window glass, shutters, flower boxes, pots, lanterns…): when parts or buildings
+   * meet, these never replace another part's blocks, and another part's blocks always replace them.
+   */
+  deco: Set<number>;
 }
 
 const AXIS_BLOCK = /(_log|_wood|_stem|_hyphae|basalt|_pillar|hay_block|bone_block|chain)$/;
@@ -33,7 +38,7 @@ export function hasAxis(state: string): boolean {
 }
 
 export class GenContext {
-  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set(), roof: new Set() };
+  readonly out: ShapeOutput = { hard: new Map(), soft: new Map(), fx: [], interior: new Set(), roof: new Set(), deco: new Set() };
   /** Vertical extent [bottom, top] that gradient palettes are stretched over. */
   span: [number, number] | null = null;
   /** When set, every key written with `set` is recorded (used to keep roof cells out of interiors). */
@@ -43,9 +48,16 @@ export class GenContext {
   set(x: number, y: number, z: number, state: string): void {
     const k = packKey(x, y, z);
     this.out.soft.delete(k);
+    this.out.deco.delete(k);
     this.trace?.add(k);
     if (isAir(state)) this.out.hard.set(k, 0);
     else this.out.hard.set(k, registry.id(state));
+  }
+
+  /** Write a decoration (see ShapeOutput.deco). */
+  deco(x: number, y: number, z: number, state: string): void {
+    this.set(x, y, z, state);
+    this.out.deco.add(packKey(x, y, z));
   }
 
   /** Write only where nothing else (from this or earlier shapes) exists. */

@@ -645,3 +645,31 @@ describe('thick overhangs', () => {
     expect(checked).toBeGreaterThan(20);
   });
 });
+
+describe('decorations give way', () => {
+  const H = (id: string, o: Partial<HouseShape>) => ({ ...(defaultsFor('house', pid) as HouseShape), id, seed: 3, weathering: 0, chimney: false, ...o }) as HouseShape;
+  it("never replace another building's wall, whichever comes first in the scene", () => {
+    // B's flat-roof parapet (x=12) stands where A's upper-floor shutters go (x = 11 + 1).
+    const a = H('a', { x0: 0, z0: 0, x1: 11, z1: 8, floors: 2, details: 'lush', door: false });
+    const b = H('b', { x0: 12, z0: -6, x1: 20, z1: 14, floors: 1, roof: 'flat', details: 'plain', door: false });
+    const alone = build(b).world;
+    let checked = 0;
+    for (const order of [[a, b], [b, a]]) {
+      const { world } = build(...order);
+      for (let z = -6; z <= 14; z++) for (let y = 0; y < 12; y++) {
+        // Wherever B has a block of its own, it is still B's block (no shutter or pot from A).
+        const own = alone.get(12, y, z);
+        if (!own || !world.get(12, y, z)) continue;
+        checked++;
+        expect(/trapdoor|pot|lantern|pane|glass/.test(world.get(12, y, z)!), `${y},${z}`).toBe(/trapdoor|pot|lantern|pane|glass/.test(own));
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+  it('bay windows have a solid top', () => {
+    const h = H('h', { x0: 0, z0: 0, x1: 10, z1: 6, floors: 2, details: 'plain', door: false, features: [defaultFeature('bay', { side: 'south', at: 5, level: 1, width: 5, depth: 3 })] });
+    const { world } = build(h);
+    const top = world.get(5, 4, 8)!;
+    expect(/_slab|_stairs/.test(top), top).toBe(false);
+  });
+});

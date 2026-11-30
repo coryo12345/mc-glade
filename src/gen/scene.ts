@@ -222,14 +222,17 @@ export class SceneBuilder {
         if (blocked(k, shapeId)) continue;
         if (host !== undefined) {
           const o = owner.get(k);
-          if (o !== undefined && partShape.get(o) !== host && buildingParts.has(o)) continue;
+          if (o !== undefined && partShape.get(o) !== host && buildingParts.has(o) && !partOut.get(o)!.deco.has(k)) continue;
         }
         const prev = owner.get(k);
+        // Decorations never replace another part's blocks.
+        if (out.deco.has(k) && prev !== undefined && prev !== shapeId && world.blocks.has(k) && !partOut.get(prev)!.deco.has(k)) continue;
         // Where one building's roof meets another's wall, the wall wins (the roof dies into it). The
         // same goes for a feature's roof against its own building's walls (a lean-to or turret
         // roof never slices into the house).
         const otherPart = prev !== undefined && prev !== shapeId && buildingParts.has(prev) && (host !== undefined || foreignBuilding(prev, shapeId));
-        if (id !== 0 && out.roof.has(k) && otherPart && !partOut.get(prev!)!.roof.has(k)) continue;
+        const prevDeco = prev !== undefined && partOut.get(prev)!.deco.has(k);
+        if (id !== 0 && out.roof.has(k) && otherPart && !partOut.get(prev!)!.roof.has(k) && !prevDeco) continue;
         if (prev !== undefined && foreignBuilding(prev, shapeId)) covered.set(k, [world.blocks.get(k)!, prev]);
         if (id === 0) {
           world.blocks.delete(k);
@@ -246,6 +249,22 @@ export class SceneBuilder {
     if (inside.size) {
       this.openSharedWalls(world, owner, inside, roofs);
       trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
+    }
+
+    // Decorations that lost what held them up (a pot whose flower box gave way to another
+    // building, a lantern whose post or beam did) are removed rather than left floating.
+    const DY = packKey(0, 1, 0) - packKey(0, 0, 0);
+    for (const { id, out } of outs) {
+      for (const k of out.deco) {
+        if (owner.get(k) !== id) continue;
+        const st = registry.state(world.blocks.get(k)!);
+        const hangs = st.includes('hanging=true');
+        const needsSupport = hangs || /flower_pot|potted_|lantern|torch/.test(st);
+        if (needsSupport && !world.blocks.has(hangs ? k + DY : k - DY)) {
+          world.blocks.delete(k);
+          owner.delete(k);
+        }
+      }
     }
 
     // Effects tied to a block (lit windows, chimney smoke) disappear with it.

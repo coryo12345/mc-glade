@@ -135,7 +135,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
       for (const i of idx) {
         if (f === 0 && side === doorSide && i === doorI) continue;
         const [x, z] = side.cells[i];
-        for (let yy = lo; yy <= hi; yy++) g.set(x, by + yy, z, g.role('window', x, by + yy, z, F.window));
+        for (let yy = lo; yy <= hi; yy++) g.deco(x, by + yy, z, g.role('window', x, by + yy, z, F.window));
         // Most windows are lit at night (the house has interior lamps unless it is plain).
         if (s.details !== 'plain' && hash3(i, f, side.cells.length, s.seed) % 5 !== 0) {
           const v = DIR_VEC[side.dir];
@@ -221,7 +221,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
         const i = Math.min(v - (v0 - o), v1 + o - v);
         if (yAt(i) - 1 - yTop >= 3) {
           const [x, z] = P(u, v);
-          g.set(x, yTop + 2, z, g.role('window', x, yTop + 2, z, F.window));
+          g.deco(x, yTop + 2, z, g.role('window', x, yTop + 2, z, F.window));
         }
       }
     }
@@ -301,7 +301,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
     const trap = trapdoorFor(g.role('door', cx, top, cz, F.door));
     for (const d of ['north', 'south', 'east', 'west'] as Dir[]) {
       const v = DIR_VEC[d];
-      g.set(cx + v[0], top, cz + v[2], withProps(trap, { facing: d, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+      g.deco(cx + v[0], top, cz + v[2], withProps(trap, { facing: d, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
     }
     g.out.fx.push({ kind: 'smoke', x: cx + 0.5, y: top + 0.8, z: cz + 0.5, at: packKey(cx, top, cz) });
   }
@@ -472,7 +472,7 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
             if (h.doorAt && h.doorAt.dir === side.dir && h.doorAt.i === j && f === 0) continue;
             const [ox, oz] = out(...side.cells[j]);
             for (let yy = lo; yy <= hi; yy++) {
-              if (g.isFree(ox, by + yy, oz)) g.set(ox, by + yy, oz, withProps(trap, { facing: side.dir, half: yy === hi ? 'top' : 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+              if (g.isFree(ox, by + yy, oz)) g.deco(ox, by + yy, oz, withProps(trap, { facing: side.dir, half: yy === hi ? 'top' : 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
             }
           }
         }
@@ -481,8 +481,8 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
           const [ox, oz] = out(...side.cells[i]);
           const shelfY = by + lo - 1;
           if (g.isFree(ox, shelfY, oz) && g.isFree(ox, shelfY + 1, oz)) {
-            g.set(ox, shelfY, oz, withProps(trap, { facing: side.dir, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
-            g.set(ox, shelfY + 1, oz, flowerAt(ox, oz, seed, POTTED));
+            g.deco(ox, shelfY, oz, withProps(trap, { facing: side.dir, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
+            g.deco(ox, shelfY + 1, oz, flowerAt(ox, oz, seed, POTTED));
           }
         }
       }
@@ -498,11 +498,11 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
     const sideA = hash3(7, 8, 9, seed) % 2 === 0 ? 1 : -1;
     const lx = x + v[0] + perp[0] * sideA;
     const lz = z + v[2] + perp[1] * sideA;
-    if (g.isFree(lx, by, lz)) g.set(lx, by, lz, standing(g.role('light', lx, by, lz, F.light)));
+    if (g.isFree(lx, by, lz)) g.deco(lx, by, lz, standing(g.role('light', lx, by, lz, F.light)));
     if (level >= 2) {
       const px = x + v[0] - perp[0] * sideA;
       const pz = z + v[2] - perp[1] * sideA;
-      if (g.isFree(px, by, pz)) g.set(px, by, pz, flowerAt(px, pz, seed + 1, POTTED));
+      if (g.isFree(px, by, pz)) g.deco(px, by, pz, flowerAt(px, pz, seed + 1, POTTED));
     }
   }
 
@@ -513,7 +513,7 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
     for (let f = 0; f < floors; f++) {
       const y = by + (f + 1) * fh - 1;
       const light = g.role('light', cx, y, cz, F.light);
-      if (/lantern/.test(light)) g.set(cx, y, cz, hanging(light));
+      if (/lantern/.test(light)) g.deco(cx, y, cz, hanging(light));
       else g.set(cx, by + f * fh + (f === 0 ? 0 : 1), cz, light);
     }
   }

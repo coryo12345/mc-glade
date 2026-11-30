@@ -506,7 +506,7 @@ function porch(g: GenContext, h: Host, f: Feature): boolean {
   const ld = Math.ceil(dp / 2);
   const [lx, lz] = P(fr, mid, ld);
   const light = g.role('light', lx, yr(ld) - 1, lz, 'minecraft:lantern');
-  if (/lantern/.test(light) && yr(ld) - 1 > by + 1) g.set(lx, yr(ld) - 1, lz, hanging(light));
+  if (/lantern/.test(light) && yr(ld) - 1 > by + 1) g.deco(lx, yr(ld) - 1, lz, hanging(light));
   return true;
 }
 
@@ -539,7 +539,7 @@ function balcony(g: GenContext, h: HouseHost, f: Feature): boolean {
   // A lantern on the railing corner.
   const [lx, lz] = P(fr, a, dp);
   const light = g.role('light', lx, y0 + 2, lz, 'minecraft:lantern');
-  if (h.s.details !== 'plain') g.set(lx, y0 + 2, lz, standing(light));
+  if (h.s.details !== 'plain') g.deco(lx, y0 + 2, lz, standing(light));
   return true;
 }
 
@@ -575,7 +575,7 @@ function bay(g: GenContext, h: Host, f: Feature): boolean {
       }
       // A little hipped cap.
       const cap = front ? stairs(g, x, yt + 1, z, toward) : u === a ? stairs(g, x, yt + 1, z, tDir(fr, 1)) : u === a + w - 1 ? stairs(g, x, yt + 1, z, tDir(fr, -1)) : null;
-      g.set(x, yt + 1, z, cap ?? withProps(g.role('roofSlab', x, yt + 1, z, 'minecraft:spruce_slab'), { type: 'bottom', waterlogged: 'false' }));
+      g.set(x, yt + 1, z, cap ?? g.role('roofBlock', x, yt + 1, z, 'minecraft:spruce_planks'));
     }
   }
   // Stepped corbels under a bay on an upper floor.
@@ -645,19 +645,19 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
   const trap = trapdoorFor(g.role('door', a, yb, a, 'minecraft:oak_door'));
   for (const u of [a, a + w - 1]) {
     const [x, z] = P(fr, u, 1);
-    g.set(x, y0 - 1, z, withProps(trap, { facing: f.side, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+    g.deco(x, y0 - 1, z, withProps(trap, { facing: f.side, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
   }
   if (wallRows === 2 && h.s.details !== 'plain') {
     for (let u = a + 1; u < a + w - 1; u++) {
       const [x, z] = P(fr, u, 1);
-      g.set(x, yb, z, withProps(trap, { facing: f.side, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
-      g.set(x, yb + 1, z, flowerAt(x, z, h.s.seed + u, POTTED));
+      g.deco(x, yb, z, withProps(trap, { facing: f.side, half: 'top', open: 'false', powered: 'false', waterlogged: 'false' }));
+      g.deco(x, yb + 1, z, flowerAt(x, z, h.s.seed + u, POTTED));
     }
   }
   for (let u = a + 1; u < a + w - 1; u++) {
     const [x, z] = P(fr, u, 0);
     if (wallRows === 2) g.set(x, yb, z, g.role('wall', x, yb, z, 'minecraft:oak_planks'));
-    g.set(x, y0 - 1, z, g.role('window', x, y0 - 1, z, 'minecraft:glass_pane'));
+    g.deco(x, y0 - 1, z, g.role('window', x, y0 - 1, z, 'minecraft:glass_pane'));
   }
   for (let i = 0; ; i++) {
     const ua = a + i;
@@ -818,7 +818,7 @@ function gallery(g: GenContext, h: TowerHost, f: Feature): boolean {
     for (const [lx, lz] of [[r + dp, 0], [-(r + dp), 0], [0, r + dp], [0, -(r + dp)]]) {
       const x = cx + lx;
       const z = cz + lz;
-      g.set(x, hy + 2, z, standing(g.role('light', x, hy + 2, z, 'minecraft:lantern')));
+      g.deco(x, hy + 2, z, standing(g.role('light', x, hy + 2, z, 'minecraft:lantern')));
     }
   }
   return true;

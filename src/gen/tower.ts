@@ -77,7 +77,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean;
         // No arrow slit right above the door.
         if (s.door && yy === 3 && dx === 0 && dz === r) continue;
         for (const y of [by + yy, by + yy + 1]) {
-          g.set(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
+          g.deco(cx + dx, y, cz + dz, g.role('window', cx + dx, y, cz + dz, 'minecraft:glass_pane'));
           if (s.details) g.out.fx.push({ kind: 'window', x: cx + dx + 0.5 - Math.sign(dx) * 0.65, y: y + 0.5, z: cz + dz + 0.5 - Math.sign(dz) * 0.65, at: packKey(cx + dx, y, cz + dz) });
         }
       }
@@ -92,7 +92,7 @@ export function genTower(s: TowerShape, g: GenContext, opts: { hollow?: boolean;
     g.set(x, by + 1, z, withProps(door, { ...base, half: 'upper' }));
     if (s.details) {
       // Lanterns either side of the door, and a short path out.
-      for (const dx of [-1, 1]) g.set(x + dx, by, z + 1, standing(g.role('light', x + dx, by, z + 1, 'minecraft:lantern')));
+      for (const dx of [-1, 1]) g.deco(x + dx, by, z + 1, standing(g.role('light', x + dx, by, z + 1, 'minecraft:lantern')));
       for (let k = 1; k <= 2; k++) g.soft(x, by - 1, z + k, g.role('path', x, by - 1, z + k, 'minecraft:gravel'));
     }
   }
