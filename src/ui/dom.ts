@@ -47,6 +47,15 @@ export function svgIcon(path: string, size = 22): SVGSVGElement {
 }
 
 export const ICONS: Record<string, string> = {
+  interior: '<path d="M3 4h18v16H3z"/><path d="M11 4v7H3M11 15v5M15 11h6M11 11h1"/>',
+  look: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  door: '<path d="M6 21V4a1 1 0 011-1h10a1 1 0 011 1v17"/><path d="M3 21h18"/><circle cx="14.5" cy="12.5" r="1"/>',
+  stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/><path d="M3 20h18"/>',
+  ladder: '<path d="M7 3v18M17 3v18M7 7h10M7 12h10M7 17h10"/>',
+  spiral: '<circle cx="12" cy="12" r="2"/><path d="M12 3a9 9 0 019 9M21 12a9 9 0 01-9 9M12 21a9 9 0 01-9-9M3 12a7 7 0 017-7"/>',
+  dollhouse: '<path d="M3 10l9-7 9 7"/><path d="M5 9v12h14V9"/><path d="M5 15h14M12 9v12"/>',
+  plan: '<path d="M3 3h18v18H3z"/><path d="M3 12h9v9M12 3v5M16 12h5"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
   select: '<path d="M5 3l13 8-6 1.5L9 19z"/>',
   house: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
   tower: '<path d="M6 21V9h12v12z"/><path d="M6 9V5h2v2h2V5h4v2h2V5h2v4"/><path d="M11 21v-4h2v4"/>',

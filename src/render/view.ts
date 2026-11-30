@@ -10,6 +10,17 @@ import { Environment } from './environment';
 import { meshChunk, type MeshData } from './mesher';
 import { WalkMode } from './walk';
 
+/** A clickable label floating over a point in the world (room names in the interior editor). */
+export interface WorldLabel {
+  x: number;
+  y: number;
+  z: number;
+  text: string;
+  color: string;
+  title?: string;
+  onClick?: (e: MouseEvent) => void;
+}
+
 export interface BlockHit {
   x: number;
   y: number;
@@ -72,6 +83,13 @@ export class View {
   private chunkGroup = new THREE.Group();
   private chunks = new Map<string, THREE.Mesh[]>();
   private world = new VoxelWorld();
+  /** The world as built; `world` is what's shown (with a cutaway applied). */
+  private fullWorld = new VoxelWorld();
+  private cutaway: ((x: number, y: number, z: number, k: number) => boolean) | null = null;
+  private tiles: THREE.Mesh;
+  private marks: THREE.Mesh;
+  private labelLayer: HTMLElement;
+  private labels: { el: HTMLElement; p: THREE.Vector3 }[] = [];
   private bakery: BlockBakery | null = null;
   private solidMat: THREE.MeshLambertMaterial;
   private transMat: THREE.MeshLambertMaterial;
@@ -176,7 +194,17 @@ export class View {
 
     this.guide = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.6, gapSize: 0.35, depthTest: false, transparent: true }));
     this.guide.renderOrder = 11;
-    this.overlays.add(this.guide, this.guideDots, this.handleGroup);
+    this.tiles = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false }),
+    );
+    this.tiles.renderOrder = 5;
+    this.marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x9ff0a0, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    this.marks.renderOrder = 15;
+    this.overlays.add(this.guide, this.guideDots, this.handleGroup, this.tiles, this.marks);
+    this.labelLayer = document.createElement('div');
+    this.labelLayer.className = 'world-labels';
+    container.appendChild(this.labelLayer);
     this.scene.add(this.overlays);
     this.walk = new WalkMode(this);
 
@@ -218,6 +246,7 @@ export class View {
     this.surface.uGlow.value = 0.12 + 1.5 * this.env.night;
     this.surface.uSnow.value = this.env.snowCover;
     this.surface.uWet.value = this.env.wetness;
+    this.placeLabels();
     const scale = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.effects.update(this.clock, dt, this.env.night, this.env.day, focus, scale, 0.9);
     this.renderer.render(this.scene, this.camera);
@@ -308,6 +337,29 @@ export class View {
   }
 
   setWorld(world: VoxelWorld) {
+    this.fullWorld = world;
+    this.showWorld();
+  }
+
+  /**
+   * Hide blocks for a cutaway view (a dollhouse with its roof and front walls off, or one floor
+   * seen from above). Only what's shown changes: picking hits what you can see.
+   */
+  setCutaway(hide: ((x: number, y: number, z: number, k: number) => boolean) | null) {
+    this.cutaway = hide;
+    this.showWorld();
+  }
+
+  private showWorld() {
+    let world = this.fullWorld;
+    const hide = this.cutaway;
+    if (hide) {
+      world = new VoxelWorld();
+      for (const [k, id] of this.fullWorld.blocks) {
+        const [x, y, z] = unpackKey(k);
+        if (!hide(x, y, z, k)) world.blocks.set(k, id);
+      }
+    }
     const dirty = world.dirtyChunks(this.world);
     this.world = world;
     for (const key of dirty) this.remesh(key);
@@ -347,6 +399,11 @@ export class View {
 
   getWorld(): VoxelWorld {
     return this.world;
+  }
+
+  /** The built world, cutaway or not. */
+  getFullWorld(): VoxelWorld {
+    return this.fullWorld;
   }
 
   private dropChunk(key: string) {
@@ -562,6 +619,97 @@ export class View {
       dot.position.copy(p);
       this.guideDots.add(dot);
     }
+  }
+
+  /** Coloured floor tiles (rooms in the interior editor). */
+  setTiles(tiles: { x: number; y: number; z: number; color: number }[]) {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const c = new THREE.Color();
+    for (const t of tiles) {
+      const y = t.y + 0.07;
+      pos.push(t.x, y, t.z, t.x, y, t.z + 1, t.x + 1, y, t.z + 1, t.x, y, t.z, t.x + 1, y, t.z + 1, t.x + 1, y, t.z);
+      c.set(t.color);
+      for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b);
+    }
+    this.tiles.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.tiles.geometry = g;
+    this.tiles.visible = tiles.length > 0;
+  }
+
+  /** Translucent boxes marking cells (a wall being drawn, stairs being placed). */
+  setMarks(cells: [number, number, number][], height = 1, color = 0x9ff0a0) {
+    const pos: number[] = [];
+    const quad = (a: number[], b: number[], cc: number[], d: number[]) => pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+    for (const [x, y, z] of cells) {
+      const [x0, y0, z0, x1, y1, z1] = [x + 0.02, y + 0.02, z + 0.02, x + 0.98, y + height - 0.02, z + 0.98];
+      quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]);
+      quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+      quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]);
+      quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+      quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+      quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]);
+    }
+    this.marks.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.marks.geometry = g;
+    (this.marks.material as THREE.MeshBasicMaterial).color.set(color);
+    this.marks.visible = cells.length > 0;
+  }
+
+  /** Labels that follow points in the world (hidden while walking). */
+  setLabels(labels: WorldLabel[]) {
+    this.labelLayer.replaceChildren();
+    this.labels = labels.map((l) => {
+      const el = document.createElement(l.onClick ? 'button' : 'div');
+      el.className = 'world-label';
+      el.textContent = l.text;
+      el.style.setProperty('--c', l.color);
+      if (l.title) el.title = l.title;
+      if (l.onClick) {
+        el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        el.addEventListener('click', (ev) => l.onClick!(ev as MouseEvent));
+      }
+      this.labelLayer.appendChild(el);
+      return { el, p: new THREE.Vector3(l.x, l.y, l.z) };
+    });
+    this.placeLabels();
+  }
+
+  private placeLabels() {
+    if (!this.labels.length) return;
+    const hidden = this.walk.active;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const v = new THREE.Vector3();
+    for (const { el, p } of this.labels) {
+      v.copy(p).project(this.camera);
+      const off = hidden || v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1;
+      el.style.display = off ? 'none' : '';
+      if (!off) el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`;
+    }
+  }
+
+  /** Look straight down on a point (a floor plan). */
+  lookDown(cx: number, y: number, cz: number, size: number) {
+    this.controls.target.set(cx, y, cz);
+    this.camera.position.set(cx, y + Math.max(14, size * 1.9), cz + 0.01);
+    this.controls.update();
+  }
+
+  /** Orbit target and camera position, to put back later. */
+  saveCamera(): { pos: THREE.Vector3; target: THREE.Vector3 } {
+    return { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+  }
+
+  restoreCamera(c: { pos: THREE.Vector3; target: THREE.Vector3 }) {
+    this.camera.position.copy(c.pos);
+    this.controls.target.copy(c.target);
+    this.controls.update();
   }
 
   private gridOn = true;

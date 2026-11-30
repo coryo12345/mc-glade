@@ -20,6 +20,9 @@ import {
   translateShape,
 } from './gen/shapes';
 import type { BlockBakery } from './mc/assets';
+import type { ResolvedInterior } from './gen/interior/layout';
+import type { Space } from './gen/interior/space';
+import { InteriorEditor } from './interior-editor';
 import type { View } from './render/view';
 import { loadPalettes, loadScene, loadSettings, normalizeScene, type ProjectFile, saveScene, savePalettes, saveSettings, type Settings } from './storage';
 
@@ -39,7 +42,7 @@ export const TOOLS: { id: ToolId; label: string; key: string; letter: string; hi
   { id: 'erase', label: 'Erase', key: '0', letter: 'X', hint: 'Click or drag over blocks to remove them.' },
 ];
 
-type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block' | 'environment';
+type Event = 'scene' | 'selection' | 'tool' | 'assets' | 'palettes' | 'status' | 'block' | 'environment' | 'interior';
 
 interface Drag {
   kind: 'create' | 'handle' | 'erase' | 'group';
@@ -73,6 +76,10 @@ export class App {
   templates: Record<ShapeKind, Shape>;
   world = new VoxelWorld();
   owner = new Map<number, string>();
+  /** Roof and chimney blocks (cut away in the interior editor's dollhouse view). */
+  roofCells = new Set<number>();
+  /** Looking inside a building: dollhouse and floor plan views, room and stair tools. */
+  readonly interior = new InteriorEditor(this);
   /** Positions where a manual edit covers a shape-generated block. */
   private shadowed = new Set<number>();
   status = '';
@@ -184,6 +191,16 @@ export class App {
   private onFrame(): void {
     if (this.dirty) this.rebuild();
     this.updateOverlays();
+    this.interior.frame();
+  }
+
+  /** A building's resolved floors and rooms (from the last build). */
+  interiorOf(id: string): ResolvedInterior | null {
+    return this.builder.interiorOf(id);
+  }
+
+  interiorSpace(id: string): Space | null {
+    return this.builder.interiorSpace(id);
   }
 
   rebuild(): void {
@@ -193,6 +210,7 @@ export class App {
     this.owner = res.owner;
     this.featureAt = res.feature;
     this.shadowed = res.shadowed;
+    this.roofCells = res.roof;
     this.view.setWorld(res.world);
     this.view.setFx(res.fx);
     this.emit('scene');
@@ -290,6 +308,7 @@ export class App {
   }
 
   select(id: string | null, featureId: string | null = null): void {
+    if (this.interior.active && id !== this.interior.shapeId) this.interior.exit();
     if (this.selectedId === id && this.selectedFeatureId === featureId && !this.group.size) return;
     this.group.clear();
     this.selectedId = id;
@@ -476,6 +495,7 @@ export class App {
   }
 
   setTool(t: ToolId): void {
+    this.interior.exit();
     if (this.tool === t) return;
     this.finishDrawing();
     this.tool = t;
@@ -590,14 +610,18 @@ export class App {
     c.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || this.view.walk.active) return;
       c.setPointerCapture(e.pointerId);
-      this.pointerDown(e);
+      if (this.interior.active) this.interior.pointerDown(this.ndc(e), e);
+      else this.pointerDown(e);
     });
     c.addEventListener('pointermove', (e) => {
-      if (!this.view.walk.active) this.pointerMove(e);
+      if (this.view.walk.active) return;
+      if (this.interior.active) this.interior.pointerMove(this.ndc(e));
+      else this.pointerMove(e);
     });
     c.addEventListener('pointerup', (e) => {
       if (e.button !== 0) return;
-      this.pointerUp();
+      if (this.interior.active) this.interior.pointerUp();
+      else this.pointerUp();
     });
     c.addEventListener('pointercancel', () => this.pointerUp());
     c.addEventListener('pointerleave', () => {
@@ -884,6 +908,7 @@ export class App {
 
   /** Walk around the build in first person (Minecraft controls). */
   walk(): void {
+    this.interior.exit();
     this.pointerUp();
     this.lastPointer = null;
     this.view.setCursor(null);
@@ -920,6 +945,15 @@ export class App {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === 'm') {
       this.walk();
+      return;
+    }
+    if (this.interior.active) {
+      if (this.interior.keyDown(e)) return;
+      if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) this.view.keys.add(k);
+      return;
+    }
+    if (k === 'i' && (this.selected?.kind === 'house' || this.selected?.kind === 'tower')) {
+      this.interior.enter(this.selected.id);
       return;
     }
     if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
@@ -1003,6 +1037,17 @@ export class App {
   }
 
   private updateOverlays(): void {
+    if (this.interior.active) {
+      if (this.overlayKey !== 'interior') {
+        this.overlayKey = 'interior';
+        this.previewKey = '';
+        this.view.setHandles([], 0, null);
+        this.view.setSelectionBounds(null);
+        this.view.setPreviewBounds(null);
+        this.view.setGuide([], 0);
+      }
+      return;
+    }
     this.updatePreview(this.lastPointer);
     const sel = this.selected;
     let handles = sel && !this.drawingId ? getHandles(sel) : [];

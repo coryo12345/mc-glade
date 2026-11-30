@@ -263,13 +263,22 @@ export class BlockBakery {
         const m = resolveModel(am.model, this.raw.models);
         if (!m) continue;
         let elements = m.elements;
+        let textures = m.textures;
         if (!elements || elements.length === 0) {
-          // Entity-rendered blocks (chests, signs, beds…): approximate with a particle-textured box.
-          if (!m.textures.particle) continue;
-          elements = [cubeElement([1, 0, 1], [15, 14, 15], '#particle')];
+          if (name.endsWith('_bed')) {
+            // Beds: a wooden frame with a wool mattress in the bed's colour.
+            const color = name.slice(name.indexOf(':') + 1, -'_bed'.length);
+            elements = [cubeElement([0, 0, 0], [16, 3, 16], '#frame'), cubeElement([0, 3, 0], [16, 9, 16], '#wool')];
+            textures = { ...m.textures, frame: 'minecraft:block/oak_planks', wool: `minecraft:block/${color}_wool` };
+          } else {
+            // Entity-rendered blocks (chests, signs…): approximate with a particle-textured box.
+            if (!m.textures.particle) continue;
+            elements = [cubeElement([1, 0, 1], [15, 14, 15], '#particle')];
+          }
           elements[0].faces.down!.cullface = 'down';
+          for (const el of elements) for (const f of Object.values(el.faces)) if (f && f !== el.faces.down) delete f.cullface;
         }
-        add(elements, m.textures, am.x, am.y, am.uvlock);
+        add(elements, textures, am.x, am.y, am.uvlock);
       }
     } else {
       const fb = fallbackElements(state);

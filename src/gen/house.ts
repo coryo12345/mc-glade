@@ -517,7 +517,8 @@ function houseDetails(g: GenContext, s: HouseShape, h: HouseInfo): void {
   // Interior lights: one hanging lamp per floor, centred under the ceiling.
   const cx = Math.floor((x0 + x1) / 2);
   const cz = Math.floor((z0 + z1) / 2);
-  if (x1 - x0 >= 3 && z1 - z0 >= 3) {
+  // (Furnished interiors bring their own lamps.)
+  if (x1 - x0 >= 3 && z1 - z0 >= 3 && !s.interior?.enabled) {
     for (let f = 0; f < floors; f++) {
       const y = by + (f + 1) * fh - 1;
       const light = g.role('light', cx, y, cz, F.light);

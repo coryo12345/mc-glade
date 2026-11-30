@@ -2,6 +2,7 @@
 // generators turn it into voxels. Shapes stay editable after placement.
 
 import { type Feature, featureAnchor, normalizeFeatures, slideFeature } from './features';
+import { defaultInterior, type InteriorPlan, normalizeInterior } from './interior/plan';
 
 export type ShapeKind = 'house' | 'tower' | 'wall' | 'path' | 'tree' | 'garden';
 export const SHAPE_KINDS: ShapeKind[] = ['house', 'tower', 'wall', 'path', 'tree', 'garden'];
@@ -42,6 +43,8 @@ export interface HouseShape extends ShapeBase {
   weathering: number;
   /** Porches, balconies, dormers… attached to the walls. */
   features: Feature[];
+  /** Rooms, stairs and furniture inside. */
+  interior?: InteriorPlan;
 }
 
 export interface TowerShape extends ShapeBase {
@@ -58,6 +61,7 @@ export interface TowerShape extends ShapeBase {
   details: boolean;
   weathering: number;
   features: Feature[];
+  interior?: InteriorPlan;
 }
 
 export interface WallShape extends ShapeBase {
@@ -113,10 +117,10 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
       return {
         ...base, kind, x0: 0, z0: 0, x1: 8, z1: 6, floors: 1, floorHeight: 4, roof: 'gable', roofAxis: 'auto', shedSide: 'north',
         jetty: false, overhang: 1, windowSpacing: 4, pillars: true, beams: true, door: true, doorSide: 'south', chimney: false,
-        details: 'cozy', weathering: 0, features: [],
+        details: 'cozy', weathering: 0, features: [], interior: defaultInterior(),
       };
     case 'tower':
-      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true, details: true, weathering: 1, features: [] };
+      return { ...base, kind, cx: 0, cz: 0, radius: 3, height: 12, roof: 'cone', steep: true, windows: true, door: true, details: true, weathering: 1, features: [], interior: defaultInterior() };
     case 'wall':
       return { ...base, kind, points: [], height: 4, thickness: 1, style: 'stone', crenellations: true, posts: true, weathering: 1 };
     case 'path':
@@ -132,7 +136,10 @@ export function defaultsFor(kind: ShapeKind, paletteId: string): Shape {
 export function withDefaults(s: Shape, fallbackPaletteId: string): Shape {
   const d = defaultsFor(s.kind, s.paletteId ?? fallbackPaletteId);
   const out = { ...d, ...s } as Shape;
-  if (out.kind === 'house' || out.kind === 'tower') out.features = normalizeFeatures(out.features, out.kind);
+  if (out.kind === 'house' || out.kind === 'tower') {
+    out.features = normalizeFeatures(out.features, out.kind);
+    out.interior = normalizeInterior(out.interior);
+  }
   return out;
 }
 

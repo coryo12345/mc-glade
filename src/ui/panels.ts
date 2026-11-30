@@ -1,6 +1,12 @@
 import { type App, TOOLS } from '../app';
+import type { Density } from '../gen/interior/plan';
+import { INTERIOR_TOOLS } from '../interior-editor';
 import { FEATURE_INFO, FEATURE_KINDS, type FeatureHost, featureProblem, SIDES } from '../gen/features';
 import { KIND_LABEL, type ParamSpec, PARAMS, type Shape, type ShapeKind } from '../gen/shapes';
+import { ROOM_TYPES } from '../gen/interior/plan';
+
+const ROOM_COLORS: Record<string, string> = Object.fromEntries(ROOM_TYPES.map((r) => [r.id, r.color]));
+const ROOM_LABELS: Record<string, string> = Object.fromEntries(ROOM_TYPES.map((r) => [r.id, r.label]));
 import { downloadBlob, pickFiles, type ProjectFile, type Settings } from '../storage';
 import { assetsDialog, exportDialog, helpDialog, paletteDialog } from './dialogs';
 import { clear, h, ICONS, svgIcon } from './dom';
@@ -122,6 +128,10 @@ function sideBar(app: App): HTMLElement {
   const renderContext = () => {
     clear(context);
     renderCurrentBlock = null;
+    if (app.interior.active) {
+      context.append(interiorPanel(app));
+      return;
+    }
     const sel = app.selected;
     if (app.tool === 'attach') context.append(attachPanel(app));
     if (app.group.size) {
@@ -142,6 +152,15 @@ function sideBar(app: App): HTMLElement {
           h('button', { class: 'btn small', title: 'Duplicate (Ctrl+D)', onclick: () => app.duplicateSelected() }, svgIcon(ICONS.copy, 16), 'Copy'),
           h('button', { class: 'btn small danger', title: 'Delete (Del)', onclick: () => app.deleteShape(sel.id) }, svgIcon(ICONS.trash, 16), 'Delete'),
         ),
+        building
+          ? h(
+              'button',
+              { class: 'btn interior-btn', title: 'Look inside: rooms, doors, stairs and furniture (I)', onclick: () => app.interior.enter(sel.id) },
+              svgIcon(ICONS.interior, 18),
+              h('span', { class: 'grow' }, 'Interior'),
+              h('span', { class: 'muted small' }, sel.interior?.enabled === false ? 'off' : 'rooms & furniture'),
+            )
+          : '',
         building ? featureList(app, sel) : '',
       );
       return;
@@ -220,6 +239,18 @@ function sideBar(app: App): HTMLElement {
   };
 
   app.on('selection', () => (renderContext(), maybeLayers()));
+  app.on('interior', renderContext);
+  // Floors and rooms change when the building is rebuilt.
+  let interiorKey = '';
+  app.on('scene', () => {
+    if (!app.interior.active) return;
+    const r = app.interior.resolved;
+    const key = JSON.stringify(r?.floors.map((f) => [f.level.name, f.rooms.length, f.plan.mode, f.plan.bare, f.up.length]));
+    if (key !== interiorKey) {
+      interiorKey = key;
+      renderContext();
+    }
+  });
   app.on('tool', renderContext);
   app.on('assets', () => (renderContext(), renderLayers()));
   app.on('palettes', () => (renderContext(), renderLayers()));
@@ -227,6 +258,137 @@ function sideBar(app: App): HTMLElement {
   renderContext();
   renderLayers();
   return h('aside', { class: 'sidebar panel' }, context, layers);
+}
+
+/** Inside a building: views, floors, tools and room actions. */
+function interiorPanel(app: App): HTMLElement {
+  const ed = app.interior;
+  const s = ed.shape;
+  const r = ed.resolved;
+  if (!s || !r) return h('div');
+  const plan = s.interior;
+  const enabled = plan?.enabled !== false;
+  const floors = r.floors;
+  const cur = floors[ed.level];
+  const seg = <T extends string>(items: { id: T; label: string; icon?: string; title: string }[], value: T, pick: (v: T) => void) =>
+    h(
+      'div',
+      { class: 'segmented wide' },
+      items.map((it) => h('button', { class: it.id === value ? 'active' : '', title: it.title, onclick: () => pick(it.id) }, it.icon ? svgIcon(ICONS[it.icon], 15) : null, it.label)),
+    );
+  const floorRows = [...floors].reverse().map((f) => {
+    const i = f.level.index;
+    const auto = f.plan.mode === 'auto';
+    const rooms = f.rooms.filter((rm) => rm.cells.length >= 2);
+    return h(
+      'div',
+      { class: `floor-row${i === ed.level ? ' active' : ''}`, onclick: () => ed.setLevel(i), title: 'Show this floor (PgUp / PgDn)' },
+      h('span', { class: 'grow' }, h('b', null, f.level.name), h('span', { class: 'muted small' }, ` · ${rooms.length} room${rooms.length === 1 ? '' : 's'}${auto ? ' · auto' : ''}`)),
+      h('button', { class: 'icon-btn tiny', title: 'Randomize this floor', onclick: (e: Event) => (e.stopPropagation(), ed.randomize(i)) }, svgIcon(ICONS.dice, 14)),
+      h('button', { class: 'icon-btn tiny', title: 'Clear this floor (stairs stay)', onclick: (e: Event) => (e.stopPropagation(), ed.clear(i)) }, svgIcon(ICONS.erase, 14)),
+    );
+  });
+  const tools = h(
+    'div',
+    { class: 'feature-kinds interior-tools' },
+    INTERIOR_TOOLS.map((t) =>
+      h(
+        'button',
+        { class: `feature-kind${t.id === ed.tool ? ' active' : ''}`, title: `${t.hint} (${t.key})`, onclick: () => ed.setTool(t.id) },
+        svgIcon(ICONS[t.id === 'wall' ? 'wall' : t.id === 'erase' ? 'erase' : t.id], 20),
+        h('span', null, t.label),
+        h('kbd', { class: 'tool-key' }, t.key),
+      ),
+    ),
+  );
+  const hint = INTERIOR_TOOLS.find((t) => t.id === ed.tool)?.hint ?? '';
+  const legend = cur
+    ? h(
+        'div',
+        { class: 'room-legend' },
+        cur.rooms
+          .filter((rm) => rm.cells.length >= 2)
+          .map((rm) => h('span', { class: 'room-chip', style: `--c:${roomColor(rm.type)}`, title: 'Click the room name in the view to change it' }, roomLabel(rm.type), h('span', { class: 'muted' }, ` ${rm.cells.length}`))),
+      )
+    : null;
+  const bare = cur?.plan.bare;
+  return h(
+    'div',
+    { class: 'interior-panel' },
+    h(
+      'div',
+      { class: 'section-head' },
+      h('h3', null, `Inside the ${s.kind}`),
+      h('button', { class: 'btn small primary', title: 'Back to building (Esc)', onclick: () => ed.exit() }, 'Done'),
+    ),
+    seg(
+      [
+        { id: 'dollhouse', label: 'Dollhouse', icon: 'dollhouse', title: 'Cut-away view: roof and front walls off (Tab)' },
+        { id: 'plan', label: 'Floor plan', icon: 'plan', title: 'One floor from straight above (Tab)' },
+      ],
+      ed.view,
+      (v) => ed.setView(v),
+    ),
+    h('div', { class: 'floor-list' }, floorRows),
+    h('button', { class: 'btn small walk-in', title: 'Walk around this floor in first person (M to come back)', onclick: () => ed.walkIn() }, svgIcon(ICONS.walk, 16), `Walk inside (${cur?.level.name.toLowerCase() ?? ''})`),
+    !enabled
+      ? h('p', { class: 'muted small' }, 'This building has no interior yet. Turn on "Furnished" below to fill it with rooms and furniture.')
+      : null,
+    tools,
+    h('p', { class: 'muted small tool-hint' }, hint),
+    legend,
+    bare
+      ? h(
+          'div',
+          { class: 'notice small' },
+          'This floor is cleared: draw walls, then click a room name to choose what it is. ',
+          h('button', { class: 'ghost small', onclick: () => ed.autoFurnish(ed.level) }, svgIcon(ICONS.sparkle, 14), 'Fill rooms automatically'),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'row actions' },
+      h('button', { class: 'btn small', title: 'New rooms, doors and stairs for this floor', onclick: () => ed.randomize(ed.level) }, svgIcon(ICONS.dice, 16), 'Randomize floor'),
+      h('button', { class: 'btn small', title: 'Same rooms, new furniture', onclick: () => ed.refurnish(ed.level) }, svgIcon(ICONS.sparkle, 16), 'Refurnish'),
+      h('button', { class: 'btn small', title: 'Remove walls, doors and furniture from this floor (stairs stay)', onclick: () => ed.clear(ed.level) }, svgIcon(ICONS.erase, 16), 'Clear floor'),
+    ),
+    h(
+      'div',
+      { class: 'row actions' },
+      h('button', { class: 'btn small', title: 'New layout for every floor', onclick: () => ed.randomize('all') }, svgIcon(ICONS.dice, 16), 'Randomize all'),
+      h('button', { class: 'btn small', title: 'Empty every floor (stairs stay)', onclick: () => ed.clear('all') }, svgIcon(ICONS.erase, 16), 'Clear all'),
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', null, 'Furniture'),
+      seg(
+        [
+          { id: 'sparse', label: 'Sparse', title: 'Just the essentials' },
+          { id: 'cozy', label: 'Cozy', title: 'Lived in' },
+          { id: 'packed', label: 'Packed', title: 'Every corner used' },
+        ] as { id: Density; label: string; title: string }[],
+        plan?.density ?? 'cozy',
+        (d) => ed.setDensity(d),
+      ),
+    ),
+    h(
+      'label',
+      { class: 'field toggle' },
+      h('span', null, 'Furnished'),
+      h('input', { type: 'checkbox', checked: enabled, onchange: (e: Event) => ed.setEnabled((e.target as HTMLInputElement).checked) }),
+      h('span', { class: 'switch' }),
+    ),
+    h('p', { class: 'muted small' }, 'PgUp / PgDn: floors · Tab: switch view · 1–7: tools · right-drag to orbit · Esc: done'),
+  );
+}
+
+function roomColor(t: string): string {
+  return ROOM_COLORS[t] ?? '#999';
+}
+
+function roomLabel(t: string): string {
+  return ROOM_LABELS[t] ?? t;
 }
 
 /** Several shapes selected: what they are, and actions that apply to all of them. */
@@ -417,7 +579,7 @@ function statusBar(app: App): HTMLElement {
   const bar = h('span', { class: 'progress' }, h('span'));
   const stats = h('span', { class: 'stats' });
   const sync = () => {
-    hint.textContent = TOOLS.find((t) => t.id === app.tool)?.hint ?? '';
+    hint.textContent = app.interior.active ? (INTERIOR_TOOLS.find((t) => t.id === app.interior.tool)?.hint ?? '') : (TOOLS.find((t) => t.id === app.tool)?.hint ?? '');
     status.textContent = app.status;
     bar.style.display = app.statusProgress === null ? 'none' : '';
     (bar.firstChild as HTMLElement).style.width = `${Math.round((app.statusProgress ?? 0) * 100)}%`;
@@ -427,6 +589,7 @@ function statusBar(app: App): HTMLElement {
   app.on('tool', sync);
   app.on('status', sync);
   app.on('scene', sync);
+  app.on('interior', sync);
   sync();
   return h('footer', { class: 'statusbar panel' }, hint, h('span', { class: 'spacer' }), status, bar, stats);
 }

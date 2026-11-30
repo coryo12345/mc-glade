@@ -74,6 +74,41 @@ open or close while walking go back to how they were when you return to building
 | Right-click | Open/close a door, trapdoor or fence gate (wooden ones, as in Minecraft) |
 | Esc | Release the mouse; Esc again (or M) goes back to building |
 
+### Interiors
+
+Every house and tower is furnished inside. Select one and press **Interior** in the side bar (or
+**I**) to look in:
+
+- **Dollhouse** shows the building with its roof and the walls facing you cut away; pick a floor
+  to see everything up to it. **Floor plan** looks straight down on one floor, with each room
+  coloured by what it is.
+- Floors are found from the building itself: every storey, jettied upper floors, and the attic under
+  a gable or hip roof. Towers get a floor every six blocks.
+- Each floor is split into rooms (sometimes around an entrance hall), with doors or open doorways so
+  every room can be reached, and a way up: straight stairs along a wall, a ladder (on a wall, or on a
+  post when there's no wall), or spiral stairs that wind all the way up a tower. Stair openings
+  get railings.
+- Rooms are furnished by type: living room (fireplace, sofa, armchairs), kitchen (stove, counter,
+  sink, table), dining room, bedroom (bed, nightstand, wardrobe, chest), cottage room (all in one),
+  library, study, workshop, storage, washroom, hall, alchemy lab and guard room. Furniture uses the
+  palette's wood, keeps doorways and stair ends reachable, and stays clear of windows. Every room
+  gets lamps.
+
+| Tool | Key | |
+| --- | --- | --- |
+| Look | 1 | Drag to orbit. Click a room's name to change what it is (or set it back to automatic). |
+| Walls | 2 | Drag across the floor to draw a wall; start on a wall to take it away. |
+| Doors | 3 | Click a wall: door → open doorway → none. Outside walls too. |
+| Stairs | 4 | Press and drag the way the stairs climb (Shift keeps the old ones). |
+| Ladder | 5 | Click next to a wall (or anywhere, on a post). |
+| Spiral | 6 | Click the middle of a free 3×3 area; click again to turn it. |
+| Erase | 7 | Remove walls, doors and stairs. |
+
+**Randomize** gives a floor (or the whole building) a new automatic layout; **Clear** empties it,
+keeping the stairs, so you can draw your own rooms. **Refurnish** keeps the rooms and picks new
+furniture; **Furniture** sets how full rooms are. Floors you haven't touched follow the building
+when you resize it. Tab switches views, PgUp / PgDn change floors and Esc goes back.
+
 ### Attached features
 
 The **Attach** tool adds features to houses and towers. Hover a wall to see an outline of where it

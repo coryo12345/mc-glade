@@ -4,7 +4,14 @@ import { PRESET_PALETTES } from '../src/core/palette';
 import { windowPositions } from '../src/gen/house';
 import { polylineCells } from '../src/gen/lines';
 import { SceneBuilder, emptyScene, type SceneData } from '../src/gen/scene';
-import { defaultsFor, getHandles, moveHandle, type HouseShape, type Shape, withDefaults } from '../src/gen/shapes';
+import { defaultsFor as shapeDefaults, getHandles, moveHandle, type HouseShape, type Shape, withDefaults } from '../src/gen/shapes';
+
+// These tests are about the buildings' shells: no furniture inside (interiors have their own tests).
+const defaultsFor = (...a: Parameters<typeof shapeDefaults>): Shape => {
+  const s = shapeDefaults(...a);
+  if ((s.kind === 'house' || s.kind === 'tower') && s.interior) s.interior = { ...s.interior, enabled: false };
+  return s;
+};
 import { shuffleStyle } from '../src/gen/variation';
 import { defaultFeature, type Feature, FEATURE_KINDS, type FeatureKind, featureProblem, normalizeFeatures, placementAt } from '../src/gen/features';
 import { ringCells } from '../src/gen/tower';

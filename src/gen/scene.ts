@@ -6,6 +6,9 @@ import { type Fx, GenContext, type ShapeOutput } from './context';
 import { genGarden } from './garden';
 import { type Feature, generateFeature, isJettied } from './features';
 import { genHouse, jettyBrackets, jettyParts } from './house';
+import { genInterior, type InteriorOutput } from './interior';
+import type { ResolvedInterior } from './interior/layout';
+import type { Space } from './interior/space';
 import { genPath, genTree, genWall } from './nature';
 import type { Shape } from './shapes';
 import { genTower } from './tower';
@@ -86,6 +89,8 @@ export interface BuildResult {
   fx: Fx[];
   /** packed key → id of the attached feature that produced the block. */
   feature: Map<number, string>;
+  /** Roof (and chimney) cells, for cutaway views. */
+  roof: Set<number>;
 }
 
 /**
@@ -157,9 +162,19 @@ function trimRoofEdges(
 
 /** Composes shapes + manual edits into a world, caching per-shape generation. */
 export class SceneBuilder {
-  private cache = new Map<string, { key: string; parts: Part[] }>();
+  private cache = new Map<string, { key: string; parts: Part[]; ikey?: string; interior?: InteriorOutput | null }>();
 
   constructor(public isSolid?: (state: string) => boolean) {}
+
+  /** The resolved floors and rooms of a building's interior (from the last build), if it has one. */
+  interiorOf(id: string): ResolvedInterior | null {
+    return this.cache.get(id)?.interior?.resolved ?? null;
+  }
+
+  /** The free space inside a building (to check stairs before placing them). */
+  interiorSpace(id: string): Space | null {
+    return this.cache.get(id)?.interior?.space ?? null;
+  }
 
   build(scene: SceneData, palettes: Map<string, Palette>): BuildResult {
     const world = new VoxelWorld();
@@ -172,11 +187,24 @@ export class SceneBuilder {
     for (const shape of scene.shapes) {
       live.add(shape.id);
       const palette = palettes.get(shape.paletteId) ?? palettes.values().next().value ?? PRESET_PALETTES[0];
-      const key = JSON.stringify(shape) + '|' + JSON.stringify(palette);
+      // The shell doesn't depend on the interior plan (only on whether there is one), so editing
+      // rooms doesn't regenerate the walls.
+      const { interior, ...shell } = shape as Shape & { interior?: unknown };
+      const furnished = !!(interior as { enabled?: boolean } | undefined)?.enabled;
+      const key = JSON.stringify(shell) + '|' + furnished + '|' + JSON.stringify(palette);
       let entry = this.cache.get(shape.id);
       if (!entry || entry.key !== key) {
         entry = { key, parts: generateParts(shape, palette) };
         this.cache.set(shape.id, entry);
+      }
+      if (shape.kind === 'house' || shape.kind === 'tower') {
+        const ikey = JSON.stringify(interior ?? null);
+        if (entry.ikey !== ikey || entry.interior === undefined) {
+          const main = entry.parts.filter((p) => !p.feature).map((p) => p.out);
+          const feats = entry.parts.filter((p) => p.feature).map((p) => p.out);
+          entry.interior = genInterior(shape, main, feats, palette);
+          entry.ikey = ikey;
+        }
       }
       for (const p of entry.parts) {
         const id = p.sub ? `${shape.id}~${p.sub}` : shape.id;
@@ -250,6 +278,42 @@ export class SceneBuilder {
       this.openSharedWalls(world, owner, inside, roofs);
       trimRoofEdges(world, owner, inside, roofs, outs, partShape, covered);
     }
+    const roof = new Set<number>();
+    for (const k of world.blocks.keys()) if (roofs.has(k)) roof.add(k);
+
+    // Interiors: stair holes and doors in the building's own shell, then partitions and furniture
+    // wherever the space inside is still free.
+    for (const shape of scene.shapes) {
+      const io = this.cache.get(shape.id)?.interior;
+      if (!io) continue;
+      const mine = (k: number) => {
+        const o = owner.get(k);
+        return o !== undefined && (partShape.get(o) ?? o) === shape.id;
+      };
+      const insideMine = (k: number) => {
+        const c = inside.get(k);
+        if (c === undefined) return false;
+        return (typeof c === 'string' ? [c] : c).some((id) => (partShape.get(id) ?? id) === shape.id);
+      };
+      for (const k of io.cut) {
+        if (mine(k)) {
+          world.blocks.delete(k);
+          owner.delete(k);
+        }
+      }
+      for (const [k, id] of io.replace) {
+        if (world.blocks.has(k) && !mine(k)) continue;
+        world.blocks.set(k, id);
+        owner.set(k, shape.id);
+      }
+      for (const grp of io.groups) {
+        if (!grp.every(([k]) => !world.blocks.has(k) && insideMine(k))) continue;
+        for (const [k, id] of grp) {
+          world.blocks.set(k, id);
+          owner.set(k, shape.id);
+        }
+      }
+    }
 
     // Decorations that lost what held them up (a pot whose flower box gave way to another
     // building, a lantern whose post or beam did) are removed rather than left floating.
@@ -306,7 +370,7 @@ export class SceneBuilder {
       else world.blocks.set(k, registry.id(state));
     }
     postProcess(world, { isSolid: this.isSolid });
-    return { world, owner, shadowed, fx, feature };
+    return { world, owner, shadowed, fx, feature, roof };
   }
 
   /**

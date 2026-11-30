@@ -153,6 +153,17 @@ export class WalkMode {
     this.onExit?.();
   }
 
+  /** Put the player somewhere, facing a direction (Minecraft yaw), while walking. */
+  placePlayer(x: number, y: number, z: number, yaw?: number): void {
+    const p = this.player;
+    if (!p) return;
+    p.placeAt(x, y, z);
+    if (yaw !== undefined) p.yaw = yaw;
+    p.pitch = 0;
+    this.cur.set(p.x, p.y, p.z);
+    this.prev.copy(this.cur);
+  }
+
   toggle(): void {
     if (this.active) this.exit();
     else this.enter();
