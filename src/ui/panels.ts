@@ -5,7 +5,7 @@ import { downloadBlob, pickFiles, type ProjectFile, type Settings } from '../sto
 import { assetsDialog, exportDialog, helpDialog, paletteDialog } from './dialogs';
 import { clear, h, ICONS, svgIcon } from './dom';
 import { blockIcon } from './icons';
-import { blockPicker, paramEditor, prettyName, stateEditor, toast } from './widgets';
+import { blockPicker, paletteDropdown, paramEditor, prettyName, stateEditor, toast } from './widgets';
 
 export function mountUI(app: App, root: HTMLElement): void {
   root.append(topBar(app), toolBar(app), sideBar(app), envBar(app), statusBar(app));
@@ -92,17 +92,23 @@ function toolBar(app: App): HTMLElement {
 }
 
 function paletteSelect(app: App, value: string, onChange: (id: string) => void): HTMLElement {
-  const sel = h(
-    'select',
-    { onchange: () => sel.value && onChange(sel.value) },
-    app.palettes.some((p) => p.id === value) ? null : h('option', { value: '', disabled: true, selected: true }, 'Mixed — pick one for all'),
-    app.palettes.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name)),
-  );
+  let chosen = value;
+  const host = h('div', { class: 'grow' });
+  const render = () => {
+    clear(host).append(
+      paletteDropdown(app.bakery, app.palettes, chosen, (id) => {
+        chosen = id;
+        onChange(id);
+        render();
+      }),
+    );
+  };
+  render();
   return h(
     'div',
     { class: 'field col' },
     h('span', null, 'Palette'),
-    h('div', { class: 'row' }, sel, h('button', { class: 'icon-btn', title: 'Edit palette', onclick: () => paletteDialog(app, sel.value) }, svgIcon(ICONS.palette, 18))),
+    h('div', { class: 'row' }, host, h('button', { class: 'icon-btn', title: 'Edit palette', onclick: () => paletteDialog(app, chosen || undefined) }, svgIcon(ICONS.palette, 18))),
   );
 }
 

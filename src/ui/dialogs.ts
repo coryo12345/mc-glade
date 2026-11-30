@@ -1,12 +1,12 @@
 import type { App } from '../app';
 import { blockName, isDoor, parseState } from '../core/blockstate';
-import { clonePalette, normalizePalette, PRESET_PALETTES, ROLE_INFO, ROLE_MODES, ROLES, type RoleKey, type RoleMode } from '../core/palette';
+import { clonePalette, normalizePalette, PRESET_PALETTES, ROLE_INFO, ROLE_MODES, ROLES, type RoleMode } from '../core/palette';
 import { newId } from '../gen/shapes';
 import { fetchInstallInfo, type InstallInfo, loadFromFiles, loadFromInstall } from '../mc/loader';
 import { clearDeletedPresets, downloadBlob, markPresetDeleted, pickFiles } from '../storage';
 import { clear, h, ICONS, svgIcon } from './dom';
 import { blockIcon } from './icons';
-import { blockPicker, modal, prettyName, toast } from './widgets';
+import { blockPicker, modal, paletteSwatches, prettyName, toast } from './widgets';
 
 // ---- Minecraft assets ------------------------------------------------------------------------
 
@@ -124,7 +124,7 @@ export function paletteDialog(app: App, focusId?: string): void {
         h(
           'button',
           { class: `palette-item${p.id === current.id ? ' active' : ''}`, onclick: () => ((current = p), renderList(), renderEditor()) },
-          h('span', { class: 'swatches' }, (['wall', 'roofStairs', 'accent', 'path'] as RoleKey[]).map((r) => (p.roles[r][0] ? h('img', { src: blockIcon(app.bakery, p.roles[r][0].block), alt: '' }) : null))),
+          paletteSwatches(app.bakery, p),
           h('span', null, p.name),
         ),
       );

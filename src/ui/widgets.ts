@@ -1,4 +1,5 @@
 import { blockName, parseState, shortName, withProps } from '../core/blockstate';
+import type { Palette, RoleKey } from '../core/palette';
 import type { ParamSpec } from '../gen/shapes';
 import type { BlockBakery } from '../mc/assets';
 import { clear, h, ICONS, svgIcon } from './dom';
@@ -42,6 +43,94 @@ export function blockPicker(bakery: BlockBakery, onPick: (name: string) => void,
   render('');
   if (opts.autofocus) setTimeout(() => search.focus(), 0);
   return h('div', { class: 'block-picker' }, search, count, grid);
+}
+
+/** The four block icons that represent a palette (wall, roof, beams, path). */
+export function paletteSwatches(bakery: BlockBakery, p: Palette): HTMLElement {
+  return h(
+    'span',
+    { class: 'swatches' },
+    (['wall', 'roofStairs', 'accent', 'path'] as RoleKey[]).map((r) => (p.roles[r]?.[0] ? h('img', { src: blockIcon(bakery, p.roles[r][0].block), alt: '' }) : null)),
+  );
+}
+
+/**
+ * A palette dropdown that shows each palette's block icons (a native <select> can't show images).
+ * The list opens in a floating panel with a filter box; Esc or a click outside closes it.
+ */
+export function paletteDropdown(bakery: BlockBakery, palettes: Palette[], value: string, onPick: (id: string) => void, placeholder = 'Mixed — pick one for all'): HTMLElement {
+  const current = palettes.find((p) => p.id === value);
+  const button = h(
+    'button',
+    { class: 'palette-dropdown', type: 'button', title: 'Choose a palette' },
+    current ? paletteSwatches(bakery, current) : null,
+    h('span', { class: 'grow' }, current ? current.name : placeholder),
+    svgIcon(ICONS.down, 14),
+  );
+  let panel: HTMLElement | null = null;
+  const close = () => {
+    panel?.remove();
+    panel = null;
+    window.removeEventListener('mousedown', outside, true);
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', close);
+    window.removeEventListener('scroll', onScroll, true);
+  };
+  const outside = (e: Event) => {
+    if (panel && !panel.contains(e.target as Node) && !button.contains(e.target as Node)) close();
+  };
+  const onScroll = (e: Event) => {
+    if (panel && !panel.contains(e.target as Node)) close();
+  };
+  let first: Palette | undefined;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Enter' && first) {
+      e.preventDefault();
+      pick(first.id);
+    }
+  };
+  const pick = (id: string) => {
+    close();
+    onPick(id);
+  };
+  const open = () => {
+    const list = h('div', { class: 'palette-options' });
+    const render = (q: string) => {
+      clear(list);
+      const terms = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const shown = palettes.filter((p) => terms.every((t) => p.name.toLowerCase().includes(t)));
+      first = shown[0];
+      for (const p of shown) {
+        list.appendChild(
+          h('button', { class: `palette-option${p.id === value ? ' active' : ''}`, type: 'button', onclick: () => pick(p.id) }, paletteSwatches(bakery, p), h('span', null, p.name)),
+        );
+      }
+      if (!shown.length) list.appendChild(h('div', { class: 'muted small', style: 'padding: 6px 8px' }, 'No palettes match'));
+    };
+    const filter = h('input', { type: 'search', class: 'search', placeholder: 'Filter palettes…', oninput: () => render(filter.value) });
+    render('');
+    panel = h('div', { class: 'palette-popover panel' }, filter, list);
+    const r = button.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 12;
+    const height = Math.min(420, Math.max(below, r.top - 12));
+    panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8))}px`;
+    panel.style.width = `${Math.max(r.width, 260)}px`;
+    panel.style.maxHeight = `${height}px`;
+    if (below >= 220 || below >= r.top) panel.style.top = `${r.bottom + 4}px`;
+    else panel.style.bottom = `${window.innerHeight - r.top + 4}px`;
+    document.body.appendChild(panel);
+    list.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+    setTimeout(() => filter.focus(), 0);
+    window.addEventListener('mousedown', outside, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true);
+  };
+  button.addEventListener('click', () => (panel ? close() : open()));
+  return button;
 }
 
 export function blockChip(bakery: BlockBakery, state: string, extra?: Node | null): HTMLElement {

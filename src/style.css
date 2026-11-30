@@ -714,6 +714,55 @@ input[type='range'] {
 }
 .swatches {
   display: inline-flex;
+  flex: none;
+}
+
+/* ---- palette dropdown ---- */
+.palette-dropdown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 9px;
+  text-align: left;
+  font-weight: 600;
+}
+.palette-dropdown .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-popover {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.palette-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.palette-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  justify-content: flex-start;
+}
+.palette-option:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.palette-option.active {
+  background: var(--accent-soft);
 }
 .swatches img {
   width: 18px;
