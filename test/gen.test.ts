@@ -558,3 +558,16 @@ describe('doors and dormers', () => {
     }
   });
 });
+
+describe('jettied ground floor', () => {
+  it('keeps the full floor height and stays watertight', async () => {
+    const { leaks } = await import('./leak');
+    const base = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 10, z1: 7, floors: 2, floorHeight: 4, details: 'plain' as const, chimney: false };
+    const plain = build(base).world;
+    const jettied = build({ ...base, jetty: true }).world;
+    // Ground-floor wall up to the beam is as tall as without a jetty (y 0..3 at the front wall).
+    for (let y = 0; y < 4; y++) expect(jettied.get(2, y, 7), `y=${y}`).toBeTruthy();
+    expect(jettied.get(2, 4, 7)).toBe(plain.get(2, 4, 7));
+    for (const roof of ['gable', 'hip', 'flat'] as const) expect(leaks([{ ...base, jetty: true, roof, features: [defaultFeature('balcony', { side: 'south', at: 5, level: 2 }), defaultFeature('dormer', { side: 'south', at: 5 })] }]), roof).toEqual([]);
+  });
+});

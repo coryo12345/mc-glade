@@ -183,7 +183,7 @@ interface HouseHost {
   upper: Rect;
   by: number;
   fh: number;
-  /** Ground storey height (one less with a jetty, so the total height stays the same). */
+  /** Ground storey height (the full floor height; a jettied house is one block taller, for its overhang floor). */
   gf: number;
   floors: number;
   yTop: number;
@@ -212,7 +212,7 @@ export function hostOf(s: FeatureHost): Host {
   const floors = clamp(s.floors, 1, 8);
   const fh = clamp(s.floorHeight, 3, 12);
   const jetty = isJettied(s);
-  const gf = jetty ? Math.max(3, fh - 1) : fh;
+  const gf = fh;
   const upper = jetty ? { x0: base.x0 - 1, x1: base.x1 + 1, z0: base.z0 - 1, z1: base.z1 + 1 } : base;
   const yTop = jetty ? s.baseY + gf + 1 + (floors - 1) * fh : s.baseY + floors * fh;
   return { kind: 'house', s, base, upper, by: s.baseY, fh, gf, floors, yTop, jetty };

@@ -43,7 +43,8 @@ interface Side {
 
 /** Options for houses generated as parts of other buildings (jetties, lean-tos). */
 export interface HouseOpts {
-  /** Stone plinth and footing (default true). Without it the base ring is a timber beam. */
+  /** Stone plinth and footing (default true). Without it the base ring is a timber beam, and the
+   * interior starts above that layer (it sits on another part's ceiling). */
   plinth?: boolean;
   /** Doorstep path and planting around the base (default true). */
   ground?: boolean;
@@ -317,7 +318,7 @@ export function genHouse(s: HouseShape, g: GenContext, opts: HouseOpts = {}): vo
   for (let x = x0 + 1; x < x1; x++) {
     for (let z = z0 + 1; z < z1; z++) {
       const top = Math.max(yTop + 1, surface(x, z));
-      for (let y = by - 1; y < top; y++) if (!roofCells.has(packKey(x, y, z)) || y <= yTop) g.inside(x, y, z);
+      for (let y = opts.plinth === false ? by : by - 1; y < top; y++) if (!roofCells.has(packKey(x, y, z)) || y <= yTop) g.inside(x, y, z);
     }
   }
   if (s.chimney) for (let y = by; y <= roofPeak + 2; y++) g.out.interior.delete(packKey(x1 - 1, y, z0 + 1));
@@ -355,14 +356,16 @@ export function jettyParts(s: HouseShape): { sub: string; shape: HouseShape; opt
   const z1 = Math.max(s.z0, s.z1);
   const floors = clamp(s.floors, 1, 8);
   const fh = clamp(s.floorHeight, 3, 12);
-  const gf = Math.max(3, fh - 1);
+  const gf = fh;
   const by = s.baseY;
   const wallSpan: [number, number] = [by - 1, by + gf + 1 + (floors - 1) * fh];
   const ground: HouseShape = { ...s, x0, x1, z0, z1, floors: 1, floorHeight: gf, roof: 'none', chimney: false, jetty: false, features: [] };
   const upper: HouseShape = { ...s, x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1, baseY: by + gf + 1, floors: floors - 1, door: false, jetty: false, features: [] };
+  // The upper part is composed first so the ground floor's top beam ring (under the overhang)
+  // stays a beam instead of being covered by the upper floor's boards.
   return [
-    { sub: 'ground', shape: ground, opts: { wallSpan } },
     { sub: '', shape: upper, opts: { plinth: false, ground: false, wallSpan } },
+    { sub: 'ground', shape: ground, opts: { wallSpan } },
   ];
 }
 
@@ -372,7 +375,7 @@ export function jettyBrackets(g: GenContext, s: HouseShape): void {
   const x1 = Math.max(s.x0, s.x1) + 1;
   const z0 = Math.min(s.z0, s.z1) - 1;
   const z1 = Math.max(s.z0, s.z1) + 1;
-  const y = s.baseY + Math.max(3, clamp(s.floorHeight, 3, 12) - 1) - 1;
+  const y = s.baseY + clamp(s.floorHeight, 3, 12) - 1;
   for (let x = x0; x <= x1; x++) {
     for (let z = z0; z <= z1; z++) {
       const onX = x === x0 || x === x1;
