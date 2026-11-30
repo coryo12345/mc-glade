@@ -609,17 +609,26 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
   }
   const a = clamp(startOf(fr, f.at, w), lo, hi);
   const yb = h.yTop + 1;
-  const y0 = h.yTop + 3;
+  // Two rows of wall (sill + window) when there's room, one (just the window) on a shallow roof:
+  // the dormer's peak must stay below the main ridge, or its roof would run over the top of the
+  // ridge (and join a dormer on the other slope) instead of tucking under the main roof.
+  const wallRows = Math.min(2, kr - 1 - half);
+  if (wallRows < 1) return false;
+  const y0 = yb + wallRows;
+  // Height of the main roof's surface k blocks in from the wall line. Dormer roof blocks at or
+  // below it are left out, so the main roof's stairs run on unbroken where the two roofs meet
+  // (and two dormers on opposite slopes never join up over the ridge).
+  const buried = (d: number, y: number) => d < 0 && y <= h.yTop + 1 - d;
   for (let d = -dd; d <= 0; d++) {
     for (const u of [a, a + w - 1]) {
       const [x, z] = P(fr, u, d);
-      for (let y = yb; y <= yb + 1; y++) g.set(x, y, z, g.role('wall', x, y, z, 'minecraft:oak_planks'));
+      for (let y = yb; y < y0; y++) g.set(x, y, z, g.role('wall', x, y, z, 'minecraft:oak_planks'));
     }
   }
   for (let u = a + 1; u < a + w - 1; u++) {
     const [x, z] = P(fr, u, 0);
-    g.set(x, yb, z, g.role('wall', x, yb, z, 'minecraft:oak_planks'));
-    g.set(x, yb + 1, z, g.role('window', x, yb + 1, z, 'minecraft:glass_pane'));
+    if (wallRows === 2) g.set(x, yb, z, g.role('wall', x, yb, z, 'minecraft:oak_planks'));
+    g.set(x, y0 - 1, z, g.role('window', x, y0 - 1, z, 'minecraft:glass_pane'));
   }
   for (let i = 0; ; i++) {
     const ua = a + i;
@@ -627,9 +636,10 @@ function dormer(g: GenContext, h: HouseHost, f: Feature): boolean {
     if (ua > ub) break;
     const y = y0 + i;
     for (let d = -dd; d <= 1; d++) {
+      if (buried(d, y)) continue;
       if (ua === ub) {
         const [x, z] = P(fr, ua, d);
-        if (i > 0) g.set(x, y - 1, z, g.role('roofBlock', x, y - 1, z, 'minecraft:spruce_planks'));
+        if (i > 0 && !buried(d, y - 1)) g.set(x, y - 1, z, g.role('roofBlock', x, y - 1, z, 'minecraft:spruce_planks'));
         g.set(x, y, z, withProps(g.role('roofSlab', x, y, z, 'minecraft:spruce_slab'), { type: 'bottom', waterlogged: 'false' }));
       } else {
         const [ax, az] = P(fr, ua, d);

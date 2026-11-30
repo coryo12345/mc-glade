@@ -596,3 +596,16 @@ describe('watertight merges', () => {
     expect(new Set(normalizeFeatures([f, { ...f }, { ...f }], 'house').map((x) => x.id)).size).toBe(3);
   });
 });
+
+describe('dormers on both slopes', () => {
+  it("don't run their roofs over the main ridge", () => {
+    for (const z1 of [6, 8]) {
+      const h = { ...(defaultsFor('house', pid) as HouseShape), id: 'h', seed: 1, x0: 0, z0: 0, x1: 8, z1, roofAxis: 'x' as const, details: 'plain' as const, chimney: false, door: false };
+      const plain = build(h).world;
+      const both = build({ ...h, features: [defaultFeature('dormer', { side: 'north', at: 4 }), defaultFeature('dormer', { side: 'south', at: 4 })] }).world;
+      // The whole ridge column (top two blocks over the ridge line) matches the house without dormers.
+      const rz = z1 / 2;
+      for (let x = 0; x <= 8; x++) for (let y = 0; y < 30; y++) if (plain.get(x, y, rz) && !plain.get(x, y + 2, rz)) expect(both.get(x, y, rz), `${x},${y}`).toBe(plain.get(x, y, rz));
+    }
+  });
+});
