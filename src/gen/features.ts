@@ -161,6 +161,8 @@ export function normalizeFeatures(raw: unknown, host: HostKind): Feature[] {
     if (!SIDES.includes(merged.side)) merged.side = 'south';
     if (typeof merged.id !== 'string') merged.id = d.id;
     for (const k of ['at', 'width', 'depth', 'level', 'height', 'radius'] as const) if (!Number.isFinite(merged[k])) merged[k] = d[k];
+    // Ids must be unique on a building (each feature becomes its own part).
+    if (out.some((o) => o.id === merged.id)) merged.id = newFeatureId();
     out.push(merged);
   }
   return out;
@@ -766,6 +768,8 @@ function gallery(g: GenContext, h: TowerHost, f: Feature): boolean {
   const v: Record<Side, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
   const [vx, vz] = v[f.side];
   doorAt(g, cx + vx * r, hy + 1, cz + vz * r, f.side);
+  // No arrow slit right above the gallery door (stopping below the roof).
+  for (let y = hy + 3; y <= hy + 4 && y < h.by + h.h - 1; y++) g.set(cx + vx * r, y, cz + vz * r, g.role('wall', cx + vx * r, y, cz + vz * r, 'minecraft:stone_bricks'));
   if (h.s.details) {
     for (const [lx, lz] of [[r + dp, 0], [-(r + dp), 0], [0, r + dp], [0, -(r + dp)]]) {
       const x = cx + lx;

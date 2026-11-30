@@ -364,8 +364,18 @@ export class App {
     this.invalidate();
   }
 
-  /** Bounds of all blocks belonging to any of these shapes. */
+  private boundsCache: { world: VoxelWorld; key: string; b: Bounds | null } | null = null;
+
+  /** Bounds of all blocks belonging to any of these shapes (cached until the world changes). */
   boundsOf(ids: string[]): Bounds | null {
+    const key = ids.join(',');
+    if (this.boundsCache && this.boundsCache.world === this.world && this.boundsCache.key === key) return this.boundsCache.b;
+    const b = this.computeBounds(ids);
+    this.boundsCache = { world: this.world, key, b };
+    return b;
+  }
+
+  private computeBounds(ids: string[]): Bounds | null {
     const want = new Set(ids);
     let b: Bounds | null = null;
     for (const [k, owner] of this.owner) {

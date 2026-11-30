@@ -209,3 +209,7 @@ npm run typecheck
 When a Minecraft install is present, the test suite also bakes every block state of the newest local
 jar and checks that every preset palette block exists in it. Set `MC_JAR=/path/to/client.jar` to pick
 the jar explicitly.
+
+`SWEEP=1 npx vitest run test/sweep-features.test.ts test/sweep-merges.test.ts` runs two slower
+checks over thousands of feature placements and overlapping-building combinations, and writes any
+case where outside air reaches inside a building to `sweep-*.txt` (they should list none).

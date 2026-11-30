@@ -1,7 +1,7 @@
 import { isAir } from '../core/blockstate';
 import { type Palette, PRESET_PALETTES, RolePicker } from '../core/palette';
 import { heuristicIsSolid, postProcess } from '../core/postprocess';
-import { packKey, registry, VoxelWorld } from '../core/voxels';
+import { packKey, registry, unpackKey, VoxelWorld } from '../core/voxels';
 import { type Fx, GenContext, type ShapeOutput } from './context';
 import { genGarden } from './garden';
 import { type Feature, generateFeature, isJettied } from './features';
@@ -107,11 +107,34 @@ function trimRoofEdges(
   const buildings = new Set(outs.filter((o) => o.out.interior.size).map((o) => o.id));
   const shapeOf = (id: string) => partShape.get(id) ?? id;
   const outdoors = (c: number) => !world.blocks.has(c) && !inside.has(c);
+  // Columns over each shape's rooms: roof cells there (or next to them) are never trimmed, only
+  // overhang cells standing out past the building.
+  const col = (k: number) => {
+    const [x, , z] = unpackKey(k);
+    return `${x},${z}`;
+  };
+  const roomCols = new Map<string, Set<string>>();
+  for (const { id, out } of outs) {
+    const s = shapeOf(id);
+    let set = roomCols.get(s);
+    if (!set) roomCols.set(s, (set = new Set()));
+    for (const k of out.interior) set.add(col(k));
+  }
+  const overRooms = (k: number, s: string) => {
+    const set = roomCols.get(s);
+    if (!set) return false;
+    const [x, , z] = unpackKey(k);
+    return [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => set.has(`${x + a},${z + b}`));
+  };
   const drop: number[] = [];
   for (const { id, out } of outs) {
     for (const k of out.roof) {
-      if (owner.get(k) !== id) continue;
-      for (const d of [DX, -DX, DZ, -DZ]) {
+      if (owner.get(k) !== id || overRooms(k, shapeOf(id))) continue;
+      // A roof stair always has air on its downhill side: only look sideways along it (a verge
+      // sticking out past a neighbour's wall), never up or down the slope.
+      const facing = /facing=(north|south|east|west)/.exec(registry.state(world.blocks.get(k)!))?.[1];
+      const dirs = facing === 'east' || facing === 'west' ? [DZ, -DZ] : facing ? [DX, -DX] : [DX, -DX, DZ, -DZ];
+      for (const d of dirs) {
         const back = owner.get(k - d);
         if (back === undefined || !buildings.has(back) || shapeOf(back) === shapeOf(id)) continue;
         if (roofs.has(k - d) || inside.has(k - d) || !outdoors(k + d)) continue;

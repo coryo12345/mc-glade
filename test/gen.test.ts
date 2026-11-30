@@ -571,3 +571,28 @@ describe('jettied ground floor', () => {
     for (const roof of ['gable', 'hip', 'flat'] as const) expect(leaks([{ ...base, jetty: true, roof, features: [defaultFeature('balcony', { side: 'south', at: 5, level: 2 }), defaultFeature('dormer', { side: 'south', at: 5 })] }]), roof).toEqual([]);
   });
 });
+
+describe('watertight merges', () => {
+  it('leaves no hole into any building where houses and towers overlap', async () => {
+    const { leaks } = await import('./leak');
+    const H = (id: string, o: Partial<HouseShape>) => ({ ...(defaultsFor('house', pid) as HouseShape), id, seed: 2, details: 'plain', chimney: false, door: false, ...o }) as Shape;
+    const T = (id: string, cx: number, cz: number) => ({ ...(defaultsFor('tower', pid) as Shape), id, cx, cz, radius: 3, height: 12, door: false, details: false }) as Shape;
+    // A sample of the cases that used to leak (lower roof against a taller wall, shed roofs).
+    const cases: Shape[][] = [
+      [H('a', { x0: 0, z0: 0, x1: 10, z1: 7, floors: 1, roofAxis: 'z' }), H('b', { x0: 5, z0: 3, x1: 13, z1: 9, floors: 3, roofAxis: 'x' })],
+      [H('a', { x0: 0, z0: 0, x1: 10, z1: 7, floors: 1, roof: 'shed' }), H('b', { x0: 4, z0: -4, x1: 12, z1: 2, floors: 2 })],
+      [H('a', { x0: 0, z0: 0, x1: 10, z1: 7, floors: 2, roof: 'hip' }), H('b', { x0: 5, z0: 3, x1: 13, z1: 9, floors: 1, roof: 'hip', roofAxis: 'z' })],
+      [H('a', { x0: 0, z0: 0, x1: 10, z1: 7, floors: 1, roof: 'shed' }), T('b', 12, 3)],
+      [H('a', { x0: 0, z0: 0, x1: 10, z1: 7, floors: 1, roof: 'hip', roofAxis: 'z' }), T('b', 6, -1)],
+    ];
+    for (const [i, c] of cases.entries()) {
+      expect(leaks(c), `case ${i}`).toEqual([]);
+      expect(leaks([...c].reverse()), `case ${i} reversed`).toEqual([]);
+    }
+  });
+
+  it('gives every attached feature a unique id', () => {
+    const f = defaultFeature('porch');
+    expect(new Set(normalizeFeatures([f, { ...f }, { ...f }], 'house').map((x) => x.id)).size).toBe(3);
+  });
+});
