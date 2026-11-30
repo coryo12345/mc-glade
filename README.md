@@ -89,7 +89,7 @@ into the roof, and a turret rises out of the eaves, whatever the building looks 
 - **Weathering** (houses, towers, walls; 0–3) swaps in mossy and cracked variants in natural patches
   and hangs vine curtains from exposed walls. All vines are attached to a solid block, so they
   survive in game.
-- **Towers** can fly a wool flag (colour varies) and get lanterns by the door.
+- **Towers** can fly a two-colour pennant on a flagpole (colours and direction vary) and get lanterns by the door. Turrets have their own **Flag** toggle.
 - **Jettied** houses build their upper floors one block wider than the ground floor, carried on
   stair brackets, like a timber-framed town house.
 - **Shed roofs** slope gently (half a block per row) up toward the side you choose.
