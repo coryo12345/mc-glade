@@ -335,6 +335,16 @@ export class View {
     this.effects.setEmitters(list);
   }
 
+  /** Change a few blocks in the shown world right away (walk mode's doors), remeshing their chunks. */
+  setBlocksLive(changes: [number, number, number, string][]) {
+    const keys = new Set<string>();
+    for (const [x, y, z, st] of changes) {
+      this.world.set(x, y, z, st);
+      keys.add(`${Math.floor(x / 16)},${Math.floor(y / 16)},${Math.floor(z / 16)}`);
+    }
+    for (const k of keys) this.remesh(k);
+  }
+
   getWorld(): VoxelWorld {
     return this.world;
   }

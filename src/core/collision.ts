@@ -34,9 +34,9 @@ const NO_COLLISION = new RegExp(
     'rail$', 'pressure_plate$', 'redstone_wire', 'tripwire', 'vine$', 'vines$', 'vines_plant$', 'lichen$', 'sculk_vein', 'cobweb',
     'sapling$', 'propagule', 'flower$', 'tulip$', 'orchid$', 'allium$', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
     'dandelion', 'poppy', 'rose_bush', 'lilac', 'peony', 'sunflower', 'pitcher_plant', 'pitcher_crop', 'torchflower', 'eyeblossom$',
-    'short_grass', 'tall_grass', '^minecraft:grass$', 'fern$', 'dead_bush', 'bush$', 'dry_grass', 'seagrass', 'kelp', 'sugar_cane',
+    'short_grass', 'tall_grass', '^minecraft:grass$', 'fern$', 'dead_bush', 'bush$', 'dry_grass', 'seagrass', 'kelp$', 'kelp_plant$', 'sugar_cane',
     'wheat$', 'carrots$', 'potatoes$', 'beetroots$', 'melon_stem', 'pumpkin_stem', 'sweet_berry_bush', 'nether_wart$', 'cave_vines',
-    'roots$', 'sprouts$', 'fungus$', '_mushroom$', 'coral$', 'coral_fan$', 'coral_wall_fan$', 'spore_blossom', 'petals$', 'leaf_litter',
+    '(?<!mangrove)_roots$', 'hanging_roots', 'sprouts$', 'fungus$', '_mushroom$', 'coral$', 'coral_fan$', 'coral_wall_fan$', 'spore_blossom', 'petals$', 'leaf_litter',
     'wildflowers', 'small_dripleaf', 'hanging_roots', 'frogspawn', 'candle$', 'sea_pickle', 'turtle_egg', 'pointed_dripstone',
     'powder_snow$', 'nether_portal', 'end_portal$', 'end_gateway', 'moving_piston', 'big_dripleaf_stem', 'resin_clump', 'cactus_flower',
   ].join('|'),
@@ -132,14 +132,14 @@ export function collisionBoxes(state: string, fallback?: (state: string) => Box[
   if (n.endsWith('chest')) return [b(1, 0, 1, 15, 14, 15)];
   if (n.endsWith('cake')) return [b(1, 0, 1, 15, 8, 15)];
   if (n.endsWith('campfire')) return [b(0, 0, 0, 16, 7, 16)];
-  if (n.endsWith('lantern')) return p.hanging === 'true' ? [b(5, 1, 5, 11, 9, 11)] : [b(5, 0, 5, 11, 7, 11)];
+  if (n.endsWith('lantern') && n !== 'minecraft:sea_lantern' && n !== 'minecraft:jack_o_lantern') return p.hanging === 'true' ? [b(5, 1, 5, 11, 9, 11)] : [b(5, 0, 5, 11, 7, 11)];
   if (n === 'minecraft:flower_pot' || n.startsWith('minecraft:potted_')) return [b(5, 0, 5, 11, 6, 11)];
   if (n === 'minecraft:lily_pad') return [b(1, 0, 1, 15, 1.5, 15)];
   if (n === 'minecraft:enchanting_table') return [b(0, 0, 0, 16, 12, 16)];
   if (n === 'minecraft:daylight_detector') return [b(0, 0, 0, 16, 6, 16)];
   if (n === 'minecraft:stonecutter') return [b(0, 0, 0, 16, 9, 16)];
   if (n === 'minecraft:cactus') return [b(1, 0, 1, 15, 16, 15)];
-  if (n.endsWith('_head') || n.endsWith('_skull')) return [b(4, 0, 4, 12, 8, 12)];
+  if ((n.endsWith('_head') && n !== 'minecraft:piston_head') || n.endsWith('_skull')) return [b(4, 0, 4, 12, 8, 12)];
   if (n.endsWith('chain')) {
     const a = p.axis ?? 'y';
     return [a === 'x' ? b(0, 6.5, 6.5, 16, 9.5, 9.5) : a === 'z' ? b(6.5, 6.5, 0, 9.5, 9.5, 16) : b(6.5, 0, 6.5, 9.5, 16, 9.5)];

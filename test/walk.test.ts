@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collisionBoxes } from '../src/core/collision';
+import { useBlock } from '../src/core/interact';
 import { type Input, Player, worldShapes } from '../src/core/player';
 import { VoxelWorld } from '../src/core/voxels';
 
@@ -32,6 +33,29 @@ describe('collision shapes', () => {
     expect(collisionBoxes('minecraft:oak_door[facing=east,half=lower,hinge=left,open=true,powered=false]')[0][5]).toBeCloseTo(3 / 16);
     expect(collisionBoxes('minecraft:oak_trapdoor[facing=north,half=bottom,open=false]')[0][4]).toBeCloseTo(3 / 16);
     expect(collisionBoxes('minecraft:oak_fence_gate[facing=north,open=true]')).toEqual([]);
+    // Full blocks whose names look like decorations.
+    for (const s of ['minecraft:dried_kelp_block', 'minecraft:sea_lantern', 'minecraft:jack_o_lantern[facing=north]', 'minecraft:mangrove_roots[waterlogged=false]']) {
+      expect(collisionBoxes(s)).toEqual([[0, 0, 0, 1, 1, 1]]);
+    }
+    expect(collisionBoxes('minecraft:lantern[hanging=false,waterlogged=false]')[0][4]).toBeCloseTo(7 / 16);
+    expect(collisionBoxes('minecraft:hanging_roots[waterlogged=false]')).toEqual([]);
+  });
+});
+
+describe('right-click', () => {
+  it('opens both halves of a wooden door, but not iron ones', () => {
+    const w = new VoxelWorld();
+    w.set(0, 0, 0, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]');
+    w.set(0, 1, 0, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false,powered=false]');
+    w.set(2, 0, 0, 'minecraft:iron_door[facing=north,half=lower,hinge=left,open=false,powered=false]');
+    w.set(4, 0, 0, 'minecraft:spruce_fence_gate[facing=north,in_wall=false,open=false,powered=false]');
+    const get = (x: number, y: number, z: number) => w.get(x, y, z);
+    const ch = useBlock(get, 0, 1, 0)!;
+    expect(ch).toHaveLength(2);
+    expect(ch.every(([, , , s]) => s.includes('open=true'))).toBe(true);
+    expect(useBlock(get, 2, 0, 0)).toBeNull();
+    expect(useBlock(get, 4, 0, 0)![0][3]).toContain('open=true');
+    expect(useBlock(get, 6, 0, 0)).toBeNull();
   });
 });
 
@@ -86,10 +110,10 @@ describe('player physics', () => {
     q.placeAt(0.5, 0, 0.5);
     run(q, { forward: 1 }, 14);
     expect(q.y).toBeCloseTo(0.5, 5);
-    // Half a block more steps up without jumping…
+    // Half a block more steps up without jumpingâ€¦
     run(q, { forward: 1 }, 20);
     expect(q.y).toBeCloseTo(1, 5);
-    // …a full block needs a jump.
+    // â€¦a full block needs a jump.
     run(q, { forward: 1 }, 20);
     expect(q.y).toBeCloseTo(1, 5);
     run(q, { forward: 1, jump: true }, 12);
@@ -127,6 +151,28 @@ describe('player physics', () => {
     run(p, { sneak: true }, 60);
     expect(p.flying).toBe(false);
     expect(p.y).toBeCloseTo(0, 5);
+  });
+
+  it('climbs ladders but walks past vines on a wall at full speed', () => {
+    const w = new VoxelWorld();
+    for (let y = 0; y < 6; y++) {
+      w.set(0, y, 3, 'minecraft:stone');
+      w.set(0, y, 2, 'minecraft:ladder[facing=north,waterlogged=false]');
+      w.set(1, y, 3, 'minecraft:stone');
+      w.set(1, y, 2, 'minecraft:vine[east=false,north=false,south=true,up=false,west=false]');
+    }
+    const p = make(w);
+    p.placeAt(0.5, 0, 1.5);
+    run(p, { forward: 1 }, 40);
+    expect(p.y).toBeGreaterThan(3);
+    // Walking along the wall through the vines (east), at walking speed.
+    const q = make(w);
+    q.placeAt(-3.5, 0, 1.5);
+    q.yaw = -90;
+    run(q, { forward: 1 }, 40);
+    const x = q.x;
+    run(q, { forward: 1 }, 20);
+    expect(q.x - x).toBeCloseTo(4.317, 1);
   });
 
   it("sneaking doesn't walk off edges", () => {

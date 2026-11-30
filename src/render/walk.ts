@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { boundsOfQuads } from '../core/collision';
 import { type Input, Player, TICK, worldShapes } from '../core/player';
-import { registry } from '../core/voxels';
+import { useBlock } from '../core/interact';
+import { packKey, registry, type VoxelWorld } from '../core/voxels';
 import { h } from '../ui/dom';
 import type { View } from './view';
 
@@ -35,6 +36,9 @@ export class WalkMode {
   private info: HTMLElement;
   private pause: HTMLElement;
   onExit: (() => void) | null = null;
+  /** Blocks changed by right-clicking (doors), restored on exit so the build itself is unchanged. */
+  private changed = new Map<number, [number, number, number, string]>();
+  private changedWorld: VoxelWorld | null = null;
 
   constructor(private view: View) {
     this.info = h('div', { class: 'walk-info' });
@@ -49,7 +53,7 @@ export class WalkMode {
       { class: 'walk-hud' },
       h('div', { class: 'crosshair' }),
       this.info,
-      h('div', { class: 'walk-keys' }, 'WASD move · Space jump · Space ×2 fly · Shift sneak / descend · W ×2 or R sprint · Esc pause'),
+      h('div', { class: 'walk-keys' }, 'WASD move · Space jump · Space ×2 fly · Shift sneak / descend · Right-click doors · W ×2 or R sprint · Esc pause'),
       this.pause,
     );
     document.addEventListener('pointerlockchange', () => this.syncLock());
@@ -57,6 +61,28 @@ export class WalkMode {
     window.addEventListener('keydown', (e) => this.key(e, true), true);
     window.addEventListener('keyup', (e) => this.key(e, false), true);
     window.addEventListener('blur', () => this.keys.clear());
+    view.canvas.addEventListener('mousedown', (e) => {
+      if (this.active && this.locked && e.button === 2) this.use();
+    });
+  }
+
+  /** Right-click: open or close the door, trapdoor or gate under the crosshair (within reach). */
+  private use(): void {
+    const v = this.view;
+    const hit = v.raycastBlock(0, 0, 5);
+    if (!hit || hit.ground) return;
+    const world = v.getWorld();
+    const changes = useBlock((x, y, z) => world.get(x, y, z), hit.x, hit.y, hit.z);
+    if (!changes) return;
+    if (this.changedWorld !== world) {
+      this.changed.clear();
+      this.changedWorld = world;
+    }
+    for (const [x, y, z] of changes) {
+      const k = packKey(x, y, z);
+      if (!this.changed.has(k)) this.changed.set(k, [x, y, z, world.get(x, y, z)!]);
+    }
+    v.setBlocksLive(changes);
   }
 
   private get locked(): boolean {
@@ -66,15 +92,13 @@ export class WalkMode {
   enter(): void {
     if (this.active) return;
     const v = this.view;
-    const world = v.getWorld();
-    const bakery = v.bakeryOrNull;
-    const fallback = bakery
-      ? (st: string) => {
-          const baked = bakery.bakeId(registry.id(st));
-          return baked.fullCube ? null : boundsOfQuads(baked.quads);
-        }
-      : undefined;
-    const get = (x: number, y: number, z: number) => world.get(x, y, z);
+    const fallback = (st: string) => {
+      const bakery = v.bakeryOrNull;
+      if (!bakery) return null;
+      const baked = bakery.bakeId(registry.id(st));
+      return baked.fullCube ? null : boundsOfQuads(baked.quads);
+    };
+    const get = (x: number, y: number, z: number) => v.getWorld().get(x, y, z);
     this.player = new Player(worldShapes(get, v.groundY, fallback), get);
     const p = this.player;
     // Start where the camera is looking, facing the same way.
@@ -109,6 +133,10 @@ export class WalkMode {
     this.active = false;
     const v = this.view;
     if (this.locked) document.exitPointerLock();
+    // Put opened/closed doors back as they were in the build.
+    if (this.changed.size && this.changedWorld === v.getWorld()) v.setBlocksLive([...this.changed.values()]);
+    this.changed.clear();
+    this.changedWorld = null;
     this.hud.remove();
     document.body.classList.remove('walking');
     if (this.saved) {
@@ -118,7 +146,7 @@ export class WalkMode {
       v.camera.near = this.saved.near;
       v.camera.updateProjectionMatrix();
     }
-    v.camera.up.set(0, 1, 0);
+    v.camera.rotation.order = 'XYZ';
     v.controls.enabled = true;
     v.controls.update();
     this.player = null;
@@ -143,6 +171,10 @@ export class WalkMode {
 
   private look(e: MouseEvent): void {
     if (!this.active || !this.locked || !this.player) return;
+    // Some browsers report one huge jump right after the pointer is locked.
+    if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    // Some browsers report one huge jump right after the pointer is locked.
+    if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
     const p = this.player;
     p.yaw += e.movementX * SENSITIVITY;
     p.pitch = Math.max(-90, Math.min(90, p.pitch + e.movementY * SENSITIVITY));

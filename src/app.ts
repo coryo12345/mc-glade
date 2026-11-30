@@ -604,7 +604,7 @@ export class App {
       if (!this.drag) this.lastPointer = null;
     });
     c.addEventListener('dblclick', () => {
-      if (this.drawingId) this.finishDrawing();
+      if (this.drawingId && !this.view.walk.active) this.finishDrawing();
     });
     window.addEventListener('keydown', (e) => this.keyDown(e));
     window.addEventListener('keyup', (e) => this.view.keys.delete(e.key.toLowerCase()));
@@ -884,7 +884,7 @@ export class App {
 
   /** Walk around the build in first person (Minecraft controls). */
   walk(): void {
-    this.drag = null;
+    this.pointerUp();
     this.lastPointer = null;
     this.view.setCursor(null);
     this.view.walk.toggle();

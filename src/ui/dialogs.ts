@@ -380,7 +380,7 @@ export function helpDialog(): void {
     ['Shift', 'Snap wall/path to 45° · erase in Block tool'],
     ['Alt+click', 'Pick block (Block tool)'],
     ['G', 'Toggle grid'],
-    ['M', 'Walk mode: WASD, Space jump (twice to fly), Shift sneak, W twice or R to sprint, Esc to pause'],
+    ['M', 'Walk mode: WASD, Space jump (twice to fly), Shift sneak, W twice or R to sprint, right-click doors, Esc to pause'],
   ];
   modal(
     'Controls',

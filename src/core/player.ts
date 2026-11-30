@@ -262,7 +262,8 @@ export class Player {
     if (input.forward <= 0 || this.sneaking || (this.horizontalCollision && !this.flying)) this.sprinting = false;
 
     this.inWater = this.touching(isLiquid, 0.1, 0.6);
-    const climbing = !this.flying && this.touching(isClimbable, 0, 0.1);
+    const feet = this.stateAt(Math.floor(this.x), Math.floor(this.y), Math.floor(this.z));
+    const climbing = !this.flying && !!feet && isClimbable(feet);
 
     if (this.jumpDelay > 0) this.jumpDelay--;
     if (!input.jump) this.jumpDelay = 0;

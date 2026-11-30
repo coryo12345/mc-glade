@@ -61,7 +61,8 @@ Ctrl+D, R, Shift+R, F and the palette picker apply to all of it.
 Press **M** (or **Walk** in the top bar) to explore your build in first person with Minecraft's
 camera and physics: the same walking, sprinting and sneaking speeds, jump height, gravity, half-block
 step-up and creative flight. Blocks have their real collision shapes: you step up slabs and stairs,
-can't jump fences, walk through open doors and gates, climb ladders and swim in ponds.
+can't jump fences, walk through open doors and gates, climb ladders and swim in ponds. Doors you
+open or close while walking go back to how they were when you return to building.
 
 | Key | Action |
 | --- | --- |
@@ -70,6 +71,7 @@ can't jump fences, walk through open doors and gates, climb ladders and swim in 
 | Space | Jump · double-tap to start/stop flying · rise while flying |
 | Shift | Sneak (won't walk off edges) · descend while flying |
 | W twice, or hold R | Sprint |
+| Right-click | Open/close a door, trapdoor or fence gate (wooden ones, as in Minecraft) |
 | Esc | Release the mouse; Esc again (or M) goes back to building |
 
 ### Attached features
